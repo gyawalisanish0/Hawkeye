@@ -20,7 +20,10 @@ class IntentClassifier(private val context: Context) {
     fun classify(command: String, scene: String): Intent {
         val lower = command.lowercase().trim()
         val intent = when {
-            // Direct action keywords — no AI needed
+            // App launch — check before generic tap/swipe
+            LAUNCH_WORDS.any { lower.startsWith(it) } -> Intent.LAUNCH_APP
+
+            // Direct gesture keywords
             TAP_WORDS.any { lower.contains(it) }   -> Intent.SIMPLE_TAP
             SWIPE_WORDS.any { lower.contains(it) } -> Intent.SIMPLE_SWIPE
 
@@ -34,7 +37,16 @@ class IntentClassifier(private val context: Context) {
         return intent
     }
 
+    /** Strips the launch verb — "open dokkan" → "dokkan" */
+    fun extractAppName(command: String): String {
+        val lower = command.lowercase().trim()
+        return LAUNCH_WORDS.fold(lower) { acc, word ->
+            if (acc.startsWith(word)) acc.removePrefix(word).trim() else acc
+        }
+    }
+
     enum class Intent {
+        LAUNCH_APP,
         SIMPLE_TAP,
         SIMPLE_SWIPE,
         NEEDS_CODE,
@@ -46,6 +58,10 @@ class IntentClassifier(private val context: Context) {
 
     companion object {
         private const val TAG = "IntentClassifier"
+
+        private val LAUNCH_WORDS = listOf(
+            "open ", "launch ", "start ", "run ", "play "
+        )
 
         private val TAP_WORDS = listOf(
             "tap", "click", "press", "hit", "attack", "shoot", "fire", "use", "select", "confirm"

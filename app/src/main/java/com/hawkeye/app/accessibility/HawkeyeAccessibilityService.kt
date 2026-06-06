@@ -20,6 +20,12 @@ class HawkeyeAccessibilityService : AccessibilityService() {
 
     override fun onInterrupt() = Unit
 
+    // ── Global actions ────────────────────────────────────────────────────────
+
+    fun goHome() = performGlobalAction(GLOBAL_ACTION_HOME)
+    fun goBack() = performGlobalAction(GLOBAL_ACTION_BACK)
+    fun openRecents() = performGlobalAction(GLOBAL_ACTION_RECENTS)
+
     override fun onDestroy() {
         super.onDestroy()
         _instance.value = null

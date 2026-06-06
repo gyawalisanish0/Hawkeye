@@ -2,6 +2,7 @@ package com.hawkeye.app.ai
 
 import android.graphics.Bitmap
 import android.util.Log
+import com.hawkeye.app.execution.AppFinderWorkflow
 import com.hawkeye.app.execution.PythonExecutor
 import kotlinx.coroutines.flow.Flow
 
@@ -22,8 +23,11 @@ import kotlinx.coroutines.flow.Flow
 class GameContextProcessor(
     private val screenAnalyzer: ScreenAnalyzer,
     private val intentClassifier: IntentClassifier,
-    private val gemmaEngine: GemmaEngine
+    private val gemmaEngine: GemmaEngine,
+    private var appFinderWorkflow: AppFinderWorkflow? = null
 ) {
+
+    fun setAppFinder(workflow: AppFinderWorkflow) { appFinderWorkflow = workflow }
 
     // ── Screen analysis ───────────────────────────────────────────────────────
 
@@ -46,6 +50,13 @@ class GameContextProcessor(
         Log.i(TAG, "Command='$command' → Intent=$intent")
 
         return when (intent) {
+            IntentClassifier.Intent.LAUNCH_APP -> {
+                val appName = intentClassifier.extractAppName(command)
+                appFinderWorkflow?.findAndLaunch(appName, goHomeFirst = true)
+                    ?: return CompanionOutput.Error("App finder not ready")
+                CompanionOutput.Handled
+            }
+
             IntentClassifier.Intent.SIMPLE_TAP ->
                 CompanionOutput.DirectAction(ActionType.TAP)
 
@@ -77,6 +88,9 @@ class GameContextProcessor(
     // ── Output types ──────────────────────────────────────────────────────────
 
     sealed class CompanionOutput {
+        /** Action fully handled internally (e.g. app finder). No further dispatch needed. */
+        object Handled : CompanionOutput()
+
         /** Mini NN is confident — execute the gesture directly, no AI cost. */
         data class DirectAction(val type: ActionType) : CompanionOutput()
 

@@ -12,6 +12,7 @@ import com.hawkeye.app.ai.GameContextProcessor
 import com.hawkeye.app.ai.ScreenAnalyzer
 import com.hawkeye.app.capture.ScreenCaptureService
 import com.hawkeye.app.execution.ActionExecutor
+import com.hawkeye.app.execution.AppFinderWorkflow
 import com.hawkeye.app.overlay.OverlayService
 import com.hawkeye.app.tts.SpeechOutput
 import com.hawkeye.app.voice.VoiceCommandListener
@@ -69,6 +70,12 @@ class CompanionService : Service() {
             action = OverlayService.ACTION_SHOW
         })
 
+        // Inject AppFinderWorkflow now that ActionExecutor + SpeechOutput exist
+        val app = application as HawkeyeApplication
+        runCatching { app.modelManager.processor }
+            .getOrNull()
+            ?.setAppFinder(AppFinderWorkflow(actionExecutor, speechOutput))
+
         startVoiceLoop()
         _isRunning = true
         speechOutput.speak("Hawkeye active")
@@ -101,6 +108,8 @@ class CompanionService : Service() {
         Log.i(TAG, "Command: \"$command\" | scene=${gameState.scene}")
 
         when (val output = processor.process(command, gameState)) {
+
+            is GameContextProcessor.CompanionOutput.Handled -> { /* workflow handled TTS internally */ }
 
             is GameContextProcessor.CompanionOutput.DirectAction -> {
                 val ok = when (output.type) {
