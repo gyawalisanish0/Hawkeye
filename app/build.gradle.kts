@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.chaquopy)
 }
 
 android {
@@ -19,6 +20,13 @@ android {
 
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
+        }
+
+        python {
+            buildPython("python3")
+            pip {
+                install("numpy")   // game stat calculations
+            }
         }
     }
 
@@ -58,7 +66,6 @@ android {
         }
     }
 
-    // Prevent Gradle from compressing model assets — they're already optimised binaries
     androidResources {
         noCompress += listOf("tflite", "bin", "task", "litertlm")
     }
@@ -80,13 +87,13 @@ dependencies {
     implementation(libs.androidx.material.icons)
     debugImplementation(libs.androidx.ui.tooling)
 
-    // On-device AI — LiteRT 2.x (custom NN inference)
+    // On-device AI — LiteRT 2.x (custom NN + IntentClassifier)
     implementation(libs.litert)
     implementation(libs.litert.gpu)
 
-    // On-device AI — LiteRT-LM (Gemma 4, ~52 tok/s GPU via OpenCL on Android)
+    // On-device AI — LiteRT-LM (Gemma 4, invoked selectively)
     implementation(libs.litertlm.android)
 
-    // MediaPipe Vision (screen understanding — object detection, image segmentation)
+    // MediaPipe Vision (screen object detection)
     implementation(libs.mediapipe.tasks.vision)
 }

@@ -12,10 +12,14 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * Wraps LiteRT-LM for on-device Gemma 4 inference (~52 tok/s via GPU/OpenCL on Android).
+ * On-device Gemma 4 via LiteRT-LM.
  *
- * Push the model file before first run:
- *   adb push gemma4.bin /sdcard/Android/data/com.hawkeye.app/files/
+ * Gemma is invoked selectively — only when IntentClassifier routes
+ * NEEDS_CODE or NEEDS_GEMMA. Simple tap/swipe commands never reach here.
+ *
+ * Two generation modes:
+ *  - [generateCode]       → outputs executable Python for PythonExecutor
+ *  - [generateSuggestion] → outputs a concise natural-language HUD tip
  */
 class GemmaEngine(private val context: Context) {
 
@@ -29,95 +33,102 @@ class GemmaEngine(private val context: Context) {
             .setPreferredBackend(LlmInferenceOptions.Backend.GPU)
             .build()
         llm = LlmInference.createFromOptions(context, options)
-        Log.i(TAG, "GemmaEngine (LiteRT-LM) initialized — model: $modelPath")
+        Log.i(TAG, "GemmaEngine ready — model: $modelPath")
     }
 
+    // ── Code generation ───────────────────────────────────────────────────────
+
     /**
-     * Streaming inference — collect the returned Flow to receive tokens as they arrive.
+     * Generates Python code for a calculation / logic task.
+     * The code will be executed by [com.hawkeye.app.execution.PythonExecutor].
      */
-    fun processCommand(command: String, gameState: ScreenAnalyzer.GameState): Flow<String> =
+    suspend fun generateCode(command: String, gameState: ScreenAnalyzer.GameState): CodeResult =
+        withContext(Dispatchers.Default) {
+            val inference = llm ?: return@withContext CodeResult.Error("Not initialized")
+            val prompt = buildCodePrompt(command, gameState)
+            try {
+                val raw = inference.generateResponse(prompt)
+                extractCode(raw)
+            } catch (e: Exception) {
+                Log.e(TAG, "Code generation failed", e)
+                CodeResult.Error(e.message ?: "Generation failed")
+            }
+        }
+
+    // ── Suggestion generation ─────────────────────────────────────────────────
+
+    /**
+     * Generates a concise HUD suggestion. Streaming — collect tokens as they arrive.
+     */
+    fun generateSuggestion(command: String, gameState: ScreenAnalyzer.GameState): Flow<String> =
         callbackFlow {
             val inference = llm ?: run {
-                close(IllegalStateException("GemmaEngine not initialized"))
+                close(IllegalStateException("Not initialized"))
                 return@callbackFlow
             }
-            val prompt = buildPrompt(command, gameState)
+            val prompt = buildSuggestionPrompt(command, gameState)
             inference.generateResponseAsync(prompt) { partial, done ->
                 trySend(partial)
                 if (done) close()
             }
-            awaitClose { /* LiteRT-LM handles cleanup internally */ }
+            awaitClose {}
         }
-
-    /**
-     * Blocking inference — returns the full response once generation completes.
-     */
-    suspend fun processCommandBlocking(
-        command: String,
-        gameState: ScreenAnalyzer.GameState
-    ): CompanionResponse = withContext(Dispatchers.Default) {
-        val inference = llm ?: return@withContext CompanionResponse.Error("Not initialized")
-        val prompt = buildPrompt(command, gameState)
-        try {
-            val raw = inference.generateResponse(prompt)
-            parseResponse(raw)
-        } catch (e: Exception) {
-            Log.e(TAG, "Inference error", e)
-            CompanionResponse.Error(e.message ?: "Inference failed")
-        }
-    }
 
     fun release() {
         llm?.close()
         llm = null
     }
 
-    private fun buildPrompt(command: String, gameState: ScreenAnalyzer.GameState): String = """
-        You are Hawkeye, an AI gaming companion running entirely on-device.
+    // ── Prompts ───────────────────────────────────────────────────────────────
 
-        Current game context:
-        - Scene: ${gameState.scene}
-        - Confidence: ${"%.0f".format(gameState.confidence * 100)}%
+    private fun buildCodePrompt(command: String, gameState: ScreenAnalyzer.GameState) = """
+        You are a Python code generator for a gaming companion app.
+        Available: math, numpy (as np), basic builtins. No file I/O or network.
 
-        Player command: "$command"
+        Game context — scene: ${gameState.scene} (${(gameState.confidence * 100).toInt()}% confident)
+        Player request: "$command"
 
-        Respond with a JSON object in this exact format:
-        {
-          "mode": "suggest" | "act",
-          "suggestion": "<text to display on HUD if mode=suggest, max 80 chars>",
-          "action": {
-            "type": "tap" | "swipe" | "long_press" | "none",
-            "x": <0.0–1.0 normalized screen x>,
-            "y": <0.0–1.0 normalized screen y>,
-            "endX": <swipe only>,
-            "endY": <swipe only>,
-            "durationMs": <optional>
-          },
-          "reasoning": "<brief internal reasoning>"
-        }
-
-        Rules:
-        - mode="act" only when the command explicitly requests an action.
-        - mode="suggest" for advice, analysis, or ambiguous commands.
-        - Coordinates are normalized [0.0, 1.0] relative to screen dimensions.
+        Output ONLY a Python code block between triple backticks.
+        Use print() to output the final result.
+        Example:
+        ```python
+        damage = 150 * 1.25
+        print(f"Expected damage: {damage:.1f}")
+        ```
     """.trimIndent()
 
-    private fun parseResponse(raw: String): CompanionResponse = try {
-        // Extract the JSON block — Gemma may wrap output in markdown fences
-        val json = raw.substringAfter("{").substringBeforeLast("}").let { "{$it}" }
-        CompanionResponse.Success(json)
-    } catch (e: Exception) {
-        CompanionResponse.Success(raw)
+    private fun buildSuggestionPrompt(command: String, gameState: ScreenAnalyzer.GameState) = """
+        You are Hawkeye, a concise on-device gaming companion.
+        Scene: ${gameState.scene}. Player says: "$command"
+        Reply in 1–2 short sentences. No markdown. Be direct and helpful.
+    """.trimIndent()
+
+    // ── Code extraction ───────────────────────────────────────────────────────
+
+    private fun extractCode(raw: String): CodeResult {
+        val fence = Regex("```(?:python)?\\n([\\s\\S]*?)```")
+        val match = fence.find(raw)
+        return if (match != null) {
+            CodeResult.Success(match.groupValues[1].trim())
+        } else {
+            // Gemma returned code without fences — use as-is if it looks like code
+            val trimmed = raw.trim()
+            if (trimmed.contains("print(") || trimmed.contains("=")) {
+                CodeResult.Success(trimmed)
+            } else {
+                CodeResult.Error("No executable code found in response")
+            }
+        }
     }
 
-    sealed class CompanionResponse {
-        data class Success(val raw: String) : CompanionResponse()
-        data class Error(val message: String) : CompanionResponse()
+    sealed class CodeResult {
+        data class Success(val code: String) : CodeResult()
+        data class Error(val message: String) : CodeResult()
     }
 
     companion object {
         private const val TAG = "GemmaEngine"
         private const val MODEL_FILE = "gemma4.bin"
-        private const val MAX_TOKENS = 512
+        private const val MAX_TOKENS = 256  // code blocks are short
     }
 }

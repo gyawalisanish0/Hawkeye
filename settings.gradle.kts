@@ -1,5 +1,6 @@
 pluginManagement {
     repositories {
+        maven("https://chaquo.com/maven")
         google {
             content {
                 includeGroupByRegex("com\\.android.*")

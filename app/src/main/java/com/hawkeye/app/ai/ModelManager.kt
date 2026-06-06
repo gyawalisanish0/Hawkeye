@@ -2,6 +2,7 @@ package com.hawkeye.app.ai
 
 import android.content.Context
 import android.util.Log
+import com.hawkeye.app.execution.PythonExecutor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -9,10 +10,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
-/**
- * Central lifecycle owner for all on-device AI models.
- * Loads models lazily and provides them to the rest of the app.
- */
 class ModelManager(private val context: Context) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -20,25 +17,38 @@ class ModelManager(private val context: Context) {
     private val _state = MutableStateFlow<LoadState>(LoadState.Idle)
     val state: StateFlow<LoadState> = _state
 
-    private var _gemmaEngine: GemmaEngine? = null
     private var _screenAnalyzer: ScreenAnalyzer? = null
+    private var _intentClassifier: IntentClassifier? = null
+    private var _gemmaEngine: GemmaEngine? = null
+    private var _processor: GameContextProcessor? = null
 
-    val gemmaEngine: GemmaEngine
-        get() = _gemmaEngine ?: error("GemmaEngine not loaded. Call loadModels() first.")
-
-    val screenAnalyzer: ScreenAnalyzer
-        get() = _screenAnalyzer ?: error("ScreenAnalyzer not loaded. Call loadModels() first.")
+    val processor: GameContextProcessor
+        get() = _processor ?: error("Models not loaded. Call loadModels() first.")
 
     fun loadModels() {
         if (_state.value is LoadState.Ready || _state.value is LoadState.Loading) return
         scope.launch {
-            _state.value = LoadState.Loading("Initializing screen analyzer…")
+            _state.value = LoadState.Loading("Starting Python runtime…")
             try {
+                PythonExecutor.init(context)
+
+                _state.value = LoadState.Loading("Loading screen analyzer…")
                 _screenAnalyzer = ScreenAnalyzer(context).also { it.initialize() }
+
+                _state.value = LoadState.Loading("Loading intent classifier…")
+                _intentClassifier = IntentClassifier(context).also { it.initialize() }
+
                 _state.value = LoadState.Loading("Loading Gemma 4…")
                 _gemmaEngine = GemmaEngine(context).also { it.initialize() }
+
+                _processor = GameContextProcessor(
+                    screenAnalyzer = _screenAnalyzer!!,
+                    intentClassifier = _intentClassifier!!,
+                    gemmaEngine = _gemmaEngine!!
+                )
+
                 _state.value = LoadState.Ready
-                Log.i(TAG, "All models loaded successfully")
+                Log.i(TAG, "All models ready")
             } catch (e: Exception) {
                 Log.e(TAG, "Model loading failed", e)
                 _state.value = LoadState.Error(e.message ?: "Unknown error")
@@ -49,8 +59,11 @@ class ModelManager(private val context: Context) {
     fun release() {
         _gemmaEngine?.release()
         _screenAnalyzer?.release()
+        _intentClassifier?.release()
+        _processor = null
         _gemmaEngine = null
         _screenAnalyzer = null
+        _intentClassifier = null
         _state.value = LoadState.Idle
     }
 
