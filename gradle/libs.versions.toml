@@ -1,5 +1,5 @@
 [versions]
-agp = "9.2.0"
+agp = "8.7.3"
 kotlin = "2.4.0"
 coreKtx = "1.19.0"
 lifecycleRuntime = "2.10.0"
@@ -37,7 +37,7 @@ litertlm-android = { group = "com.google.ai.edge.litertlm", name = "litertlm-and
 mediapipe-tasks-vision = { group = "com.google.mediapipe", name = "tasks-vision", version.ref = "mediapipeTasksVision" }
 # ML Kit — bundled (offline, no Play Services needed)
 mlkit-text-recognition = { group = "com.google.mlkit", name = "text-recognition", version.ref = "mlkitTextRecognition" }
-mlkit-object-detection = { group = "com.google.mlkit", name = "object-detection", version.ref = "mlkitObjectDetection" }
+mlkit-od = { group = "com.google.mlkit", name = "object-detection", version.ref = "mlkitObjectDetection" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

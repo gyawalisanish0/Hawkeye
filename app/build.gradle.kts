@@ -22,12 +22,6 @@ android {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
 
-        python {
-            buildPython("python3")
-            pip {
-                install("numpy")   // game stat calculations
-            }
-        }
     }
 
     signingConfigs {
@@ -66,8 +60,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
+    kotlin {
+        compilerOptions {
+            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        }
     }
 
     buildFeatures {
@@ -86,6 +82,15 @@ android {
 
     androidResources {
         noCompress += listOf("tflite", "bin", "task", "litertlm")
+    }
+}
+
+chaquopy {
+    defaultConfig {
+        buildPython("python3")
+        pip {
+            install("numpy")
+        }
     }
 }
 
@@ -119,5 +124,5 @@ dependencies {
     // ML Kit — on-device OCR (text recognition, no training needed)
     implementation(libs.mlkit.text.recognition)
     // ML Kit — on-device object detection (UI elements, no training needed)
-    implementation(libs.mlkit.object.detection)
+    implementation(libs.mlkit.od)
 }
