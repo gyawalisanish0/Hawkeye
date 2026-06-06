@@ -12,7 +12,7 @@ import com.hawkeye.app.ai.GameContextProcessor
 import com.hawkeye.app.ai.ScreenAnalyzer
 import com.hawkeye.app.capture.ScreenCaptureService
 import com.hawkeye.app.execution.ActionExecutor
-import com.hawkeye.app.overlay.OverlayService
+import com.hawkeye.app.tts.SpeechOutput
 import com.hawkeye.app.voice.VoiceCommandListener
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,34 +24,32 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Central foreground service owning the full companion loop:
+ * Screen controller service — pure voice-in / action-out loop.
  *
- *   VoiceCommandListener  (runs on Main — SpeechRecognizer needs a Looper)
+ *   VoiceCommandListener
  *          │
- *   GameContextProcessor  (Default dispatcher)
- *     ├── analyzeScreen(latestFrame)  ← ScreenCaptureService.frameFlow
- *     └── process(command, gameState) ← IntentClassifier → route
+ *   GameContextProcessor (screen analysis + intent routing)
  *          │
  *   ┌──────┴────────────────────────┐
- *   │ DirectAction                  │ CodeResult / StreamingSuggestion
+ *   │ DirectAction                  │ CodeResult / Suggestion
  *   ▼                               ▼
- *  ActionExecutor              OverlayService (HUD)
+ *  ActionExecutor              SpeechOutput (TTS)
+ *  (tap / swipe on screen)     ("Damage is 1234", "Use your skill now")
  */
 class CompanionService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private lateinit var actionExecutor: ActionExecutor
+    private lateinit var speechOutput: SpeechOutput
 
     override fun onCreate() {
         super.onCreate()
         actionExecutor = ActionExecutor(getSystemService(WINDOW_SERVICE) as WindowManager)
+        speechOutput = SpeechOutput(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            stopSelf()
-            return START_NOT_STICKY
-        }
+        if (intent?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }
 
         startForeground(NOTIFICATION_ID, buildNotification())
 
@@ -65,95 +63,80 @@ class CompanionService : Service() {
             })
         }
 
-        startService(Intent(this, OverlayService::class.java).apply {
-            action = OverlayService.ACTION_SHOW
-        })
-
         startVoiceLoop()
         _isRunning = true
+        speechOutput.speak("Hawkeye active")
         Log.i(TAG, "Companion started")
         return START_NOT_STICKY
     }
 
     private fun startVoiceLoop() {
         scope.launch {
-            // SpeechRecognizer must be created on a thread with a Looper → Main
             val listener = VoiceCommandListener(applicationContext)
             withContext(Dispatchers.Main) {
                 listener.commandFlow()
-                    .catch { e -> Log.e(TAG, "Voice flow error", e) }
-                    .collect { command ->
-                        // Hand off processing to Default so Main stays responsive
-                        scope.launch { handleCommand(command) }
-                    }
+                    .catch { e -> Log.e(TAG, "Voice error", e) }
+                    .collect { command -> scope.launch { handle(command) } }
             }
         }
     }
 
-    private suspend fun handleCommand(command: String) {
+    private suspend fun handle(command: String) {
         val app = application as HawkeyeApplication
         val processor = runCatching { app.modelManager.processor }.getOrNull() ?: run {
-            Log.w(TAG, "Models not ready — ignoring: \"$command\"")
+            speechOutput.speak("Models loading, please wait")
             return
         }
 
         val latestFrame = ScreenCaptureService.frameFlow.replayCache.firstOrNull()
-        val gameState = if (latestFrame != null) {
-            processor.analyzeScreen(latestFrame)
-        } else {
-            ScreenAnalyzer.GameState("unknown", 0f)
-        }
+        val gameState = if (latestFrame != null) processor.analyzeScreen(latestFrame)
+                        else ScreenAnalyzer.GameState("unknown", 0f)
 
         Log.i(TAG, "Command: \"$command\" | scene=${gameState.scene}")
 
         when (val output = processor.process(command, gameState)) {
+
             is GameContextProcessor.CompanionOutput.DirectAction -> {
-                hud("Executing ${output.type.name.lowercase()}…")
                 val ok = when (output.type) {
                     GameContextProcessor.ActionType.TAP ->
                         actionExecutor.tap(0.5f, 0.5f)
                     GameContextProcessor.ActionType.SWIPE ->
                         actionExecutor.swipe(0.5f, 0.7f, 0.5f, 0.3f)
                 }
-                hud(if (ok) "Done ✓" else "Action failed")
+                if (!ok) speechOutput.speak("Action failed")
             }
 
             is GameContextProcessor.CompanionOutput.CodeResult -> {
-                hud(output.output)
-                Log.d(TAG, "Code:\n${output.code}")
+                // Speak the Python result — keep it short
+                val spoken = output.output.take(120)
+                speechOutput.speak(spoken)
+                Log.d(TAG, "Code output: ${output.output}")
             }
 
             is GameContextProcessor.CompanionOutput.StreamingSuggestion -> {
+                // Collect full response then speak once (avoid choppy word-by-word TTS)
                 val buf = StringBuilder()
                 output.tokens
                     .catch { e -> Log.e(TAG, "Stream error", e) }
-                    .collectLatest { token ->
-                        buf.append(token)
-                        hud(buf.toString())
-                    }
+                    .collectLatest { buf.append(it) }
+                speechOutput.speak(buf.toString().take(200))
             }
 
-            is GameContextProcessor.CompanionOutput.Error ->
-                hud("⚠ ${output.message}")
+            is GameContextProcessor.CompanionOutput.Error -> {
+                Log.e(TAG, "Error: ${output.message}")
+                speechOutput.speak("Something went wrong")
+            }
         }
-    }
-
-    private fun hud(text: String) {
-        startService(Intent(this, OverlayService::class.java).apply {
-            action = OverlayService.ACTION_UPDATE_TEXT
-            putExtra(OverlayService.EXTRA_TEXT, text)
-        })
     }
 
     override fun onDestroy() {
         super.onDestroy()
         _isRunning = false
         scope.cancel()
+        speechOutput.speak("Hawkeye off")
+        speechOutput.release()
         startService(Intent(this, ScreenCaptureService::class.java).apply {
             action = ScreenCaptureService.ACTION_STOP
-        })
-        startService(Intent(this, OverlayService::class.java).apply {
-            action = OverlayService.ACTION_HIDE
         })
         Log.i(TAG, "Companion stopped")
     }
@@ -161,7 +144,7 @@ class CompanionService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun buildNotification(): Notification {
-        val openApp = PendingIntent.getActivity(
+        val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
         val stop = PendingIntent.getService(
@@ -170,10 +153,10 @@ class CompanionService : Service() {
             PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, HawkeyeApplication.CHANNEL_OVERLAY)
-            .setContentTitle("Hawkeye Active")
-            .setContentText("Listening for voice commands…")
+            .setContentTitle("Hawkeye")
+            .setContentText("Listening…")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentIntent(openApp)
+            .setContentIntent(open)
             .addAction(android.R.drawable.ic_delete, "Stop", stop)
             .setOngoing(true)
             .build()
