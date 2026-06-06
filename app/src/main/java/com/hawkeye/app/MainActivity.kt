@@ -730,39 +730,303 @@ private fun CreditsScreen(onBack: () -> Unit) {
         },
         containerColor = Color(0xFF0A0A0F)
     ) { padding ->
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(horizontal = 40.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(vertical = 16.dp)
         ) {
-            Text("HAWKEYE", fontSize = 32.sp, fontWeight = FontWeight.Black,
-                fontFamily = FontFamily.Monospace, letterSpacing = 6.sp, color = AccentGreen)
-            Spacer(Modifier.height(4.dp))
-            Text("AI Gaming Companion", fontSize = 13.sp, color = Color(0xFF888888))
-            Spacer(Modifier.height(40.dp))
+            // ── Hero ──────────────────────────────────────────────────────────
+            item {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        "HAWKEYE",
+                        fontSize = 42.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 8.sp,
+                        color = AccentGreen
+                    )
+                    Text(
+                        "AI GAMING COMPANION",
+                        fontSize = 11.sp,
+                        letterSpacing = 4.sp,
+                        color = Color(0xFF6FCF6F)
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        "\"See everything. Do anything.\"",
+                        fontSize = 13.sp,
+                        fontStyle = FontStyle.Italic,
+                        color = Color(0xFF555555),
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
 
-            CreditLine("Built with",   "LiteRT + Gemma 4 E2B")
-            CreditLine("OCR",          "ML Kit Text Recognition")
-            CreditLine("Vision",       "MediaPipe Tasks")
-            CreditLine("Scripting",    "Chaquopy · Python 3")
-            CreditLine("UI",           "Jetpack Compose")
+            // ── Creator ───────────────────────────────────────────────────────
+            item { CreditsCard("CREATOR") {
+                CreatorRow(
+                    name  = "Sanish Gyawali",
+                    role  = "Developer & Designer",
+                    detail = "Architecture · AI pipeline · Android"
+                )
+            }}
 
-            Spacer(Modifier.height(48.dp))
-            Text(
-                "\"See everything.\nDo anything.\"",
-                fontSize = 14.sp,
-                fontStyle = FontStyle.Italic,
-                color = Color(0xFF555555),
-                textAlign = TextAlign.Center,
-                lineHeight = 22.sp
-            )
-            Spacer(Modifier.height(12.dp))
-            Text("v${BuildConfig.VERSION_NAME}", fontSize = 11.sp, color = Color(0xFF3A3A3A))
+            // ── About ─────────────────────────────────────────────────────────
+            item { CreditsCard("ABOUT") {
+                InfoLine("Application",  "Hawkeye")
+                InfoLine("Package",      "sg.act.hawkeye")
+                InfoLine("Version",      "${BuildConfig.VERSION_NAME}  (build ${BuildConfig.VERSION_CODE})")
+                InfoLine("Min Android",  "API 26  (Android 8.0 Oreo)")
+                InfoLine("Target",       "API 36  (Android 16)")
+                InfoLine("Architecture", "arm64-v8a · x86_64")
+                HorizontalDivider(Modifier.padding(vertical = 6.dp), color = Color(0xFF1E1E1E))
+                InfoLine("App licence",  "Proprietary — all rights reserved")
+                InfoLine("Model licence","Apache 2.0  (litert-community)")
+            }}
+
+            // ── Tech Stack ────────────────────────────────────────────────────
+            item { CreditsCard("TECH STACK") {
+                StackGroup("Platform") {
+                    StackLine("Language",   "Kotlin 2.4")
+                    StackLine("Runtime",    "Android API 36")
+                    StackLine("Build",      "Gradle 8.11 · AGP 9.2")
+                }
+                Spacer(Modifier.height(8.dp))
+                StackGroup("UI") {
+                    StackLine("Framework",  "Jetpack Compose")
+                    StackLine("Design",     "Material 3")
+                    StackLine("State",      "ViewModel · StateFlow")
+                }
+                Spacer(Modifier.height(8.dp))
+                StackGroup("AI / ML") {
+                    StackLine("Inference",  "LiteRT 2.x  (custom NN)")
+                    StackLine("LLM host",   "LiteRT-LM")
+                    StackLine("Vision",     "MediaPipe Tasks Vision")
+                    StackLine("OCR",        "ML Kit Text Recognition 16")
+                    StackLine("Detection",  "ML Kit Object Detection 17")
+                }
+                Spacer(Modifier.height(8.dp))
+                StackGroup("Voice") {
+                    StackLine("Input",      "Android SpeechRecognizer")
+                    StackLine("Output",     "Android TextToSpeech")
+                    StackLine("Wake word",  "Two-phase state machine")
+                }
+                Spacer(Modifier.height(8.dp))
+                StackGroup("Scripting") {
+                    StackLine("Runtime",    "Chaquopy 17.0  (Python 3)")
+                    StackLine("Package",    "NumPy  (stat calculations)")
+                }
+            }}
+
+            // ── AI Models ─────────────────────────────────────────────────────
+            item { CreditsCard("AI MODELS") {
+                ModelInfoBlock(
+                    name    = "Gemma 4 E2B",
+                    badge   = "LLM",
+                    badgeColor = Color(0xFF4A90E2),
+                    rows = listOf(
+                        "Source"    to "litert-community / HuggingFace",
+                        "File"      to "model.litertlm  (~2.58 GB)",
+                        "Format"    to "LiteRT-LM  (.litertlm)",
+                        "Precision" to "On-device  ·  no cloud",
+                        "Licence"   to "Apache 2.0",
+                        "Use"       to "Code generation · Suggestions"
+                    )
+                )
+                Spacer(Modifier.height(14.dp))
+                ModelInfoBlock(
+                    name    = "Intent Classifier",
+                    badge   = "RULES",
+                    badgeColor = AccentGreen,
+                    rows = listOf(
+                        "Type"   to "Rule-based  ·  no model file",
+                        "Cost"   to "Zero AI cost — runs instantly",
+                        "Use"    to "Routes voice commands to handlers"
+                    )
+                )
+                Spacer(Modifier.height(14.dp))
+                ModelInfoBlock(
+                    name    = "Python Runtime",
+                    badge   = "SCRIPT",
+                    badgeColor = Color(0xFFF5A623),
+                    rows = listOf(
+                        "Host"    to "Chaquopy 17.0",
+                        "Version" to "Python 3  (embedded in APK)",
+                        "Use"     to "Execute Gemma-generated code"
+                    )
+                )
+            }}
+
+            // ── Open-source notices ───────────────────────────────────────────
+            item { CreditsCard("OPEN-SOURCE") {
+                OssLine("LiteRT",                    "Apache 2.0",  "Google")
+                OssLine("LiteRT-LM",                 "Apache 2.0",  "Google")
+                OssLine("Gemma 4 E2B weights",       "Apache 2.0",  "litert-community")
+                OssLine("MediaPipe Tasks",            "Apache 2.0",  "Google")
+                OssLine("ML Kit",                    "Apache 2.0",  "Google")
+                OssLine("Chaquopy",                  "MIT",         "Chaquopy Ltd")
+                OssLine("Jetpack Compose",           "Apache 2.0",  "Google")
+                OssLine("Kotlin",                    "Apache 2.0",  "JetBrains")
+            }}
+
+            item { Spacer(Modifier.height(8.dp)) }
         }
     }
+}
+
+// ── Credits composables ───────────────────────────────────────────────────────
+
+@Composable
+private fun CreditsCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            title,
+            fontFamily = FontFamily.Monospace,
+            letterSpacing = 2.sp,
+            fontSize = 10.sp,
+            color = Color(0xFF555555),
+            modifier = Modifier.padding(bottom = 6.dp, start = 4.dp)
+        )
+        Card(
+            Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF111118))
+        ) {
+            Column(Modifier.padding(16.dp)) { content() }
+        }
+    }
+}
+
+@Composable
+private fun CreatorRow(name: String, role: String, detail: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = AccentGreen.copy(alpha = 0.15f),
+            modifier = Modifier.size(44.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    name.first().toString(),
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = AccentGreen
+                )
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column {
+            Text(name, fontWeight = FontWeight.SemiBold, color = Color(0xFFEEEEEE))
+            Text(role, style = MaterialTheme.typography.bodySmall, color = AccentGreen)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = Color(0xFF666666))
+        }
+    }
+}
+
+@Composable
+private fun InfoLine(label: String, value: String) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(label, fontSize = 12.sp, color = Color(0xFF666666))
+        Text(value, fontSize = 12.sp, color = Color(0xFFAAAAAA), fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun StackGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Text(
+        title.uppercase(),
+        fontSize = 10.sp,
+        letterSpacing = 1.sp,
+        color = Color(0xFF444444),
+        modifier = Modifier.padding(bottom = 4.dp)
+    )
+    Column { content() }
+}
+
+@Composable
+private fun StackLine(key: String, value: String) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(key, fontSize = 12.sp, color = Color(0xFF666666))
+        Text(value, fontSize = 12.sp, color = Color(0xFFCCCCCC))
+    }
+}
+
+@Composable
+private fun ModelInfoBlock(
+    name: String,
+    badge: String,
+    badgeColor: Color,
+    rows: List<Pair<String, String>>,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(name, fontWeight = FontWeight.SemiBold, color = Color(0xFFEEEEEE), modifier = Modifier.weight(1f))
+        Surface(
+            shape = RoundedCornerShape(4.dp),
+            color = badgeColor.copy(alpha = 0.18f)
+        ) {
+            Text(
+                badge,
+                fontSize = 9.sp,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 1.sp,
+                color = badgeColor,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+            )
+        }
+    }
+    Spacer(Modifier.height(6.dp))
+    rows.forEach { (k, v) ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+            Text(k, fontSize = 11.sp, color = Color(0xFF555555), modifier = Modifier.width(72.dp))
+            Text(v, fontSize = 11.sp, color = Color(0xFF999999))
+        }
+    }
+}
+
+@Composable
+private fun OssLine(library: String, licence: String, author: String) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(library, fontSize = 12.sp, color = Color(0xFFBBBBBB))
+            Text(author, fontSize = 10.sp, color = Color(0xFF555555))
+        }
+        Surface(
+            shape = RoundedCornerShape(4.dp),
+            color = Color(0xFF1A2A1A)
+        ) {
+            Text(
+                licence,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace,
+                color = AccentGreen,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+            )
+        }
+    }
+    HorizontalDivider(color = Color(0xFF181818))
 }
 
 @Composable
