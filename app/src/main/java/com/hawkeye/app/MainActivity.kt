@@ -31,6 +31,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -118,7 +120,13 @@ private fun HawkeyeScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(vertical = 16.dp)
         ) {
-            item { ModelStatusCard(modelState) }
+            item {
+                ModelStatusCard(
+                    state = modelState,
+                    savedToken = viewModel.getHfToken(),
+                    onTokenSave = viewModel::setHfToken,
+                )
+            }
 
             item {
                 PermissionsCard(
@@ -169,25 +177,123 @@ private fun HawkeyeScreen(
 // ── Cards ─────────────────────────────────────────────────────────────────────
 
 @Composable
-private fun ModelStatusCard(state: ModelManager.LoadState) {
+private fun ModelStatusCard(
+    state: ModelManager.LoadState,
+    savedToken: String,
+    onTokenSave: (String) -> Unit,
+) {
+    var showTokenSheet by remember { mutableStateOf(false) }
+    // Pre-populate token field when sheet opens
+    var tokenField by remember(showTokenSheet) { mutableStateOf(savedToken) }
+
+    if (showTokenSheet) {
+        HfTokenSheet(
+            initial = tokenField,
+            onDismiss = { showTokenSheet = false },
+            onSave = { t -> onTokenSave(t); showTokenSheet = false }
+        )
+    }
+
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("AI Models", style = MaterialTheme.typography.titleMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("AI Models", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                IconButton(onClick = { showTokenSheet = true }, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Default.VpnKey, "HuggingFace token", modifier = Modifier.size(18.dp))
+                }
+            }
             when (state) {
                 is ModelManager.LoadState.Idle ->
                     ModelRow("Models", Icons.Default.HourglassEmpty, "Idle", Color.Gray)
+
                 is ModelManager.LoadState.Loading -> {
                     ModelRow("Loading", Icons.Default.Sync, state.message, MaterialTheme.colorScheme.primary)
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
+
+                is ModelManager.LoadState.Downloading -> {
+                    val label = if (state.totalMb > 0)
+                        "${state.downloadedMb} / ${state.totalMb} MB"
+                    else
+                        "${state.downloadedMb} MB downloaded"
+                    ModelRow("Gemma 3n E2B", Icons.Default.Download, label, MaterialTheme.colorScheme.primary)
+                    if (state.progress >= 0f) {
+                        LinearProgressIndicator(
+                            progress = { state.progress },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                    }
+                }
+
+                is ModelManager.LoadState.NeedsToken -> {
+                    ModelRow(
+                        "Model Required",
+                        Icons.Default.VpnKey,
+                        "Enter HuggingFace token to download",
+                        MaterialTheme.colorScheme.tertiary
+                    )
+                    Button(
+                        onClick = { showTokenSheet = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Enter HuggingFace Token") }
+                }
+
                 is ModelManager.LoadState.Ready -> {
-                    ModelRow("Mini NN (Intent)", Icons.Default.Psychology, "Ready", okColor)
-                    ModelRow("Gemma 4", Icons.Default.AutoAwesome, "Ready", okColor)
+                    ModelRow("Intent Classifier", Icons.Default.Psychology, "Ready", okColor)
+                    ModelRow("Gemma 3n E2B", Icons.Default.AutoAwesome, "Ready", okColor)
                     ModelRow("Python Runtime", Icons.Default.Code, "Ready", okColor)
                 }
+
                 is ModelManager.LoadState.Error ->
                     ModelRow("Error", Icons.Default.ErrorOutline, state.message, MaterialTheme.colorScheme.error)
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HfTokenSheet(initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var token by remember { mutableStateOf(initial) }
+    var hidden by remember { mutableStateOf(true) }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("HuggingFace Token", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Required to download the gated Gemma 3n E2B model. " +
+                "Generate a token at huggingface.co/settings/tokens (read scope is enough).",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedTextField(
+                value = token,
+                onValueChange = { token = it },
+                label = { Text("hf_...") },
+                singleLine = true,
+                visualTransformation = if (hidden) PasswordVisualTransformation() else VisualTransformation.None,
+                trailingIcon = {
+                    IconButton(onClick = { hidden = !hidden }) {
+                        Icon(
+                            if (hidden) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                            contentDescription = null
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Button(
+                onClick = { onSave(token) },
+                enabled = token.isNotBlank(),
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Save & Download") }
         }
     }
 }
@@ -209,6 +315,16 @@ private fun PermissionsCard(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
                 PermRow("Notifications", Icons.Default.Notifications, state.hasNotification, onGrantNotification)
         }
+    }
+}
+
+@Composable
+private fun ModelRow(label: String, icon: ImageVector, status: String, tint: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Text(status, style = MaterialTheme.typography.bodySmall, color = tint)
     }
 }
 
@@ -246,7 +362,7 @@ private fun EnableCard(active: Boolean, ready: Boolean, onToggle: (Boolean) -> U
                 Text(
                     when {
                         active -> "Listening — say a command"
-                        !ready -> "Grant permissions & wait for models"
+                        !ready -> "Grant permissions & wait for model to load"
                         else -> "Tap to start"
                     },
                     style = MaterialTheme.typography.bodySmall,

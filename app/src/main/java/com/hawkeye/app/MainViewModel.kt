@@ -39,6 +39,10 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun setMode(mode: CompanionMode) = _uiState.update { it.copy(mode = mode) }
 
+    fun getHfToken(): String = modelManager.getHfToken()
+
+    fun setHfToken(token: String) = modelManager.setHfToken(token)
+
     fun startCompanion(projectionCode: Int, projectionData: Intent) {
         if (CompanionService.isRunning) return
         app.startService(

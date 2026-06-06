@@ -22,6 +22,9 @@
     <!-- Wake lock for background AI processing -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!-- Model download -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <application
         android:name=".HawkeyeApplication"
         android:allowBackup="false"
