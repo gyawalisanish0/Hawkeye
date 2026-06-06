@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Hawkeye</string>
+    <string name="accessibility_service_label">Hawkeye Gaming Companion</string>
+    <string name="accessibility_service_description">Hawkeye reads game screen state and executes gestures on your behalf when you issue voice commands.</string>
+</resources>
