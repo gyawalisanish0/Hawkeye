@@ -45,7 +45,7 @@ class ScreenCaptureService : Service() {
     private fun startCapture(resultCode: Int, data: Intent) {
         startForeground(NOTIFICATION_ID, buildNotification())
         val mpm = getSystemService(MediaProjectionManager::class.java)
-        mediaProjection = mpm.getMediaProjection(resultCode, data).also { mp ->
+        mediaProjection = mpm.getMediaProjection(resultCode, data)?.also { mp ->
             mp.registerCallback(object : MediaProjection.Callback() {
                 override fun onStop() = stopCapture()
             }, null)

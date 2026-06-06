@@ -217,6 +217,7 @@ private fun MainMenuScreen(
 
 // ── Setup Screen ──────────────────────────────────────────────────────────────
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SetupScreen(
     viewModel: MainViewModel,
@@ -504,6 +505,7 @@ private fun LaunchButton(enabled: Boolean, onClick: () -> Unit) {
 
 // ── Options Screen ────────────────────────────────────────────────────────────
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun OptionsScreen(
     viewModel: MainViewModel,
@@ -714,6 +716,7 @@ private fun ActivityRow(entry: MainViewModel.ActivityEntry) {
 
 // ── Credits Screen ────────────────────────────────────────────────────────────
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CreditsScreen(onBack: () -> Unit) {
     Scaffold(
@@ -1085,7 +1088,7 @@ private fun MenuButton(
         enabled = enabled,
         modifier = Modifier.fillMaxWidth().height(56.dp),
         shape = RoundedCornerShape(4.dp),
-        colors = OutlinedButtonDefaults.outlinedButtonColors(
+        colors = ButtonDefaults.outlinedButtonColors(
             containerColor = if (primary) AccentGreen.copy(alpha = 0.12f) else Color.Transparent,
             contentColor   = if (primary) AccentGreen else Color(0xFFCCCCCC),
             disabledContainerColor = Color.Transparent,

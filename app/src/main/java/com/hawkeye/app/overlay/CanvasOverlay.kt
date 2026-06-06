@@ -2,6 +2,7 @@ package sg.act.hawkeye.overlay
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -54,62 +55,64 @@ fun CanvasOverlay(modifier: Modifier = Modifier) {
         ActionEventBus.events.collectLatest { event ->
             when (event) {
                 is ActionEvent.Tap -> {
-                    val indicator = TapIndicator(event.normX, event.normY)
-                    taps = taps + indicator
+                    taps = taps + TapIndicator(event.normX, event.normY)
                 }
                 is ActionEvent.Swipe -> {
-                    val indicator = SwipeIndicator(event.normX1, event.normY1,
+                    swipes = swipes + SwipeIndicator(event.normX1, event.normY1,
                         event.normX2, event.normY2)
-                    swipes = swipes + indicator
                 }
                 is ActionEvent.LongPress -> {
-                    val indicator = LongPressIndicator(event.normX, event.normY)
-                    longPresses = longPresses + indicator
+                    longPresses = longPresses + LongPressIndicator(event.normX, event.normY)
                 }
             }
         }
     }
 
-    Canvas(modifier = modifier.fillMaxSize()) {
-        taps.forEach { drawTapRipple(it) { id -> taps = taps.filter { t -> t.id != id } } }
-        swipes.forEach { drawSwipePath(it) { id -> swipes = swipes.filter { s -> s.id != id } } }
-        longPresses.forEach { drawLongPress(it) { id -> longPresses = longPresses.filter { l -> l.id != id } } }
+    Box(modifier = modifier.fillMaxSize()) {
+        taps.forEach { tap ->
+            TapRippleLayer(tap) { id -> taps = taps.filter { it.id != id } }
+        }
+        swipes.forEach { swipe ->
+            SwipePathLayer(swipe) { id -> swipes = swipes.filter { it.id != id } }
+        }
+        longPresses.forEach { lp ->
+            LongPressLayer(lp) { id -> longPresses = longPresses.filter { it.id != id } }
+        }
     }
 }
 
 // ── Tap ripple ────────────────────────────────────────────────────────────────
 
 @Composable
-private fun DrawScope.drawTapRipple(tap: TapIndicator, onDone: (Long) -> Unit) {
+private fun TapRippleLayer(tap: TapIndicator, onDone: (Long) -> Unit) {
     val anim = remember(tap.id) { Animatable(0f) }
     LaunchedEffect(tap.id) {
         anim.animateTo(1f, animationSpec = tween(400, easing = FastOutSlowInEasing))
         onDone(tap.id)
     }
     val progress = anim.value
-    val cx = tap.x * size.width
-    val cy = tap.y * size.height
-    val maxRadius = 48.dp.toPx()
-
-    // Outer expanding ring
-    drawCircle(
-        color = Color.Cyan.copy(alpha = (1f - progress) * 0.7f),
-        radius = maxRadius * progress,
-        center = Offset(cx, cy),
-        style = Stroke(width = 3.dp.toPx())
-    )
-    // Inner filled dot that shrinks
-    drawCircle(
-        color = Color.Cyan.copy(alpha = (1f - progress) * 0.9f),
-        radius = 10.dp.toPx() * (1f - progress * 0.5f),
-        center = Offset(cx, cy)
-    )
+    Canvas(Modifier.fillMaxSize()) {
+        val cx = tap.x * size.width
+        val cy = tap.y * size.height
+        val maxRadius = 48.dp.toPx()
+        drawCircle(
+            color = Color.Cyan.copy(alpha = (1f - progress) * 0.7f),
+            radius = maxRadius * progress,
+            center = Offset(cx, cy),
+            style = Stroke(width = 3.dp.toPx())
+        )
+        drawCircle(
+            color = Color.Cyan.copy(alpha = (1f - progress) * 0.9f),
+            radius = 10.dp.toPx() * (1f - progress * 0.5f),
+            center = Offset(cx, cy)
+        )
+    }
 }
 
 // ── Swipe path ────────────────────────────────────────────────────────────────
 
 @Composable
-private fun DrawScope.drawSwipePath(swipe: SwipeIndicator, onDone: (Long) -> Unit) {
+private fun SwipePathLayer(swipe: SwipeIndicator, onDone: (Long) -> Unit) {
     val progress = remember(swipe.id) { Animatable(0f) }
     val alpha = remember(swipe.id) { Animatable(1f) }
 
@@ -119,32 +122,30 @@ private fun DrawScope.drawSwipePath(swipe: SwipeIndicator, onDone: (Long) -> Uni
         onDone(swipe.id)
     }
 
-    val x1 = swipe.x1 * size.width
-    val y1 = swipe.y1 * size.height
-    val x2 = swipe.x2 * size.width
-    val y2 = swipe.y2 * size.height
-
-    val curX = x1 + (x2 - x1) * progress.value
-    val curY = y1 + (y2 - y1) * progress.value
+    val curProgress = progress.value
     val a = alpha.value
+    Canvas(Modifier.fillMaxSize()) {
+        val x1 = swipe.x1 * size.width
+        val y1 = swipe.y1 * size.height
+        val x2 = swipe.x2 * size.width
+        val y2 = swipe.y2 * size.height
+        val curX = x1 + (x2 - x1) * curProgress
+        val curY = y1 + (y2 - y1) * curProgress
 
-    // Trailing line
-    drawLine(
-        color = Color.Yellow.copy(alpha = a * 0.85f),
-        start = Offset(x1, y1),
-        end = Offset(curX, curY),
-        strokeWidth = 4.dp.toPx(),
-        cap = StrokeCap.Round
-    )
-    // Arrowhead at current position
-    drawArrowhead(Offset(x1, y1), Offset(curX, curY), Color.Yellow.copy(alpha = a))
-
-    // Start dot
-    drawCircle(
-        color = Color.Yellow.copy(alpha = a * 0.6f),
-        radius = 6.dp.toPx(),
-        center = Offset(x1, y1)
-    )
+        drawLine(
+            color = Color.Yellow.copy(alpha = a * 0.85f),
+            start = Offset(x1, y1),
+            end = Offset(curX, curY),
+            strokeWidth = 4.dp.toPx(),
+            cap = StrokeCap.Round
+        )
+        drawArrowhead(Offset(x1, y1), Offset(curX, curY), Color.Yellow.copy(alpha = a))
+        drawCircle(
+            color = Color.Yellow.copy(alpha = a * 0.6f),
+            radius = 6.dp.toPx(),
+            center = Offset(x1, y1)
+        )
+    }
 }
 
 private fun DrawScope.drawArrowhead(from: Offset, to: Offset, color: Color) {
@@ -180,30 +181,29 @@ private fun DrawScope.drawArrowhead(from: Offset, to: Offset, color: Color) {
 // ── Long press pulse ──────────────────────────────────────────────────────────
 
 @Composable
-private fun DrawScope.drawLongPress(lp: LongPressIndicator, onDone: (Long) -> Unit) {
-    val pulse = remember(lp.id) {
-        Animatable(0f)
-    }
+private fun LongPressLayer(lp: LongPressIndicator, onDone: (Long) -> Unit) {
+    val pulse = remember(lp.id) { Animatable(0f) }
     LaunchedEffect(lp.id) {
         pulse.animateTo(1f, animationSpec = tween(700, easing = FastOutSlowInEasing))
         onDone(lp.id)
     }
-    val cx = lp.x * size.width
-    val cy = lp.y * size.height
     val p = pulse.value
-
-    repeat(3) { i ->
-        val ringProgress = ((p + i * 0.33f) % 1f)
+    Canvas(Modifier.fillMaxSize()) {
+        val cx = lp.x * size.width
+        val cy = lp.y * size.height
+        repeat(3) { i ->
+            val ringProgress = ((p + i * 0.33f) % 1f)
+            drawCircle(
+                color = Color.Magenta.copy(alpha = (1f - ringProgress) * 0.5f),
+                radius = 56.dp.toPx() * ringProgress,
+                center = Offset(cx, cy),
+                style = Stroke(width = 2.dp.toPx())
+            )
+        }
         drawCircle(
-            color = Color.Magenta.copy(alpha = (1f - ringProgress) * 0.5f),
-            radius = 56.dp.toPx() * ringProgress,
-            center = Offset(cx, cy),
-            style = Stroke(width = 2.dp.toPx())
+            color = Color.Magenta.copy(alpha = 0.8f * (1f - p)),
+            radius = 8.dp.toPx(),
+            center = Offset(cx, cy)
         )
     }
-    drawCircle(
-        color = Color.Magenta.copy(alpha = 0.8f * (1f - p)),
-        radius = 8.dp.toPx(),
-        center = Offset(cx, cy)
-    )
 }
