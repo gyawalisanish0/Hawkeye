@@ -66,6 +66,21 @@ class ActionExecutor(private val windowManager: WindowManager) {
         }
     }
 
+    fun goBack() {
+        HawkeyeAccessibilityService.instance.value?.goBack()
+            ?: Log.w(TAG, "goBack: accessibility not connected")
+    }
+
+    fun goHome() {
+        HawkeyeAccessibilityService.instance.value?.goHome()
+            ?: Log.w(TAG, "goHome: accessibility not connected")
+    }
+
+    fun openRecents() {
+        HawkeyeAccessibilityService.instance.value?.openRecents()
+            ?: Log.w(TAG, "openRecents: accessibility not connected")
+    }
+
     companion object {
         private const val TAG = "ActionExecutor"
     }

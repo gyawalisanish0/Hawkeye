@@ -59,7 +59,9 @@ class ScreenAnalyzer(private val context: Context) {
             confidence = 1f,
             textBlocks = textBlocks,
             colorRegions = colorRegions,
-            uiElements = uiElements
+            uiElements = uiElements,
+            screenWidth = bitmap.width,
+            screenHeight = bitmap.height
         )
     }
 
@@ -94,20 +96,48 @@ class ScreenAnalyzer(private val context: Context) {
     data class GameState(
         val scene: String,
         val confidence: Float,
-        // Rich vision data available to Gemma + the pipeline
         val textBlocks: List<TextBlock> = emptyList(),
         val colorRegions: List<ColorRegion> = emptyList(),
-        val uiElements: List<UIElement> = emptyList()
+        val uiElements: List<UIElement> = emptyList(),
+        val screenWidth: Int = 0,
+        val screenHeight: Int = 0
     ) {
         companion object {
             val Unknown = GameState("unknown", 0f)
         }
 
-        /** Convenience: all visible text joined into a single string. */
         val allText: String get() = textBlocks.joinToString(" ") { it.text }
-
-        /** Numbers visible on screen (HP, damage, scores, etc.). */
         val numbers: List<Int> get() = GameTextRecognizer.extractNumbers(textBlocks).map { it.first }
+
+        /**
+         * Fuzzy-finds [query] in visible text blocks and returns its normalized
+         * screen position (0–1). Returns null if not found or screen size unknown.
+         *
+         * Word-overlap scoring: at least 50 % of query words must match.
+         */
+        fun findLabel(query: String): Pair<Float, Float>? {
+            if (screenWidth == 0 || screenHeight == 0) return null
+            val queryWords = query.lowercase().split(" ").filter { it.length > 1 }
+            if (queryWords.isEmpty()) {
+                // Single short word — exact match
+                val block = textBlocks.firstOrNull {
+                    it.text.lowercase().contains(query.lowercase())
+                } ?: return null
+                return block.bounds.centerX().toFloat() / screenWidth to
+                       block.bounds.centerY().toFloat() / screenHeight
+            }
+            return textBlocks.mapNotNull { block ->
+                val label = block.text.lowercase()
+                val score = queryWords.count { qw ->
+                    label.contains(qw) || qw.contains(label)
+                }.toFloat() / queryWords.size
+                if (score >= 0.5f) Triple(
+                    score,
+                    block.bounds.centerX().toFloat() / screenWidth,
+                    block.bounds.centerY().toFloat() / screenHeight
+                ) else null
+            }.maxByOrNull { it.first }?.let { it.second to it.third }
+        }
     }
 
     companion object {

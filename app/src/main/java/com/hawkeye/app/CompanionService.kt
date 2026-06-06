@@ -112,13 +112,18 @@ class CompanionService : Service() {
             is GameContextProcessor.CompanionOutput.Handled -> { /* workflow handled TTS internally */ }
 
             is GameContextProcessor.CompanionOutput.DirectAction -> {
-                val ok = when (output.type) {
-                    GameContextProcessor.ActionType.TAP ->
-                        actionExecutor.tap(0.5f, 0.5f)
-                    GameContextProcessor.ActionType.SWIPE ->
-                        actionExecutor.swipe(0.5f, 0.7f, 0.5f, 0.3f)
+                val T = GameContextProcessor.ActionType
+                when (output.type) {
+                    T.TAP        -> { val ok = actionExecutor.tap(output.normX, output.normY); if (!ok) speechOutput.speak("Tap failed") }
+                    T.LONG_PRESS -> { val ok = actionExecutor.longPress(output.normX, output.normY); if (!ok) speechOutput.speak("Long press failed") }
+                    T.SWIPE_LEFT  -> actionExecutor.swipe(0.75f, 0.5f,  0.25f, 0.5f)
+                    T.SWIPE_RIGHT -> actionExecutor.swipe(0.25f, 0.5f,  0.75f, 0.5f)
+                    T.SWIPE_UP    -> actionExecutor.swipe(0.5f,  0.75f, 0.5f,  0.25f)
+                    T.SWIPE_DOWN  -> actionExecutor.swipe(0.5f,  0.25f, 0.5f,  0.75f)
+                    T.GO_BACK    -> actionExecutor.goBack()
+                    T.GO_HOME    -> actionExecutor.goHome()
+                    T.OPEN_RECENTS -> actionExecutor.openRecents()
                 }
-                if (!ok) speechOutput.speak("Action failed")
             }
 
             is GameContextProcessor.CompanionOutput.CodeResult -> {

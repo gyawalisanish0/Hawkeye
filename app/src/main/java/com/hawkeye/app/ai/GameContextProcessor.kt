@@ -11,18 +11,22 @@ import kotlinx.coroutines.flow.Flow
  *
  *   Voice command
  *        │
- *   IntentClassifier (rule-based fast path — no model cost)
+ *   IntentClassifier (rule-based, zero AI cost)
  *        │
- *   ┌────┴──────────────────────────────────┐
- *   │ LAUNCH_APP                            │ SIMPLE_TAP / SIMPLE_SWIPE
- *   ▼                                       ▼
- *  AppFinderWorkflow                   DirectAction (no AI)
+ *   ┌────┬────────────┬──────────┬─────────────┬──────────────┐
+ *   │    │            │          │              │              │
+ *  LAUNCH TAP_LABEL  TAP_CENTER  LONG_PRESS  SWIPE_*       GO_BACK/HOME/RECENTS
+ *   │    │            │          │           (4 dirs)          │
+ *   │  OCR→find     center    OCR→find      fixed coords    accessibility
+ *   │  label→tap    tap       label→hold    or center       global action
+ *   ▼
+ *  AppFinderWorkflow
  *        │
- *   ┌────┴──────────────────────────────────┐
- *   │ NEEDS_CODE                            │ NEEDS_GEMMA
- *   ▼                                       ▼
- *  Gemma.generateCode()             Gemma.generateSuggestion()
- *  → PythonExecutor                 → streaming HUD / TTS
+ *   ┌────┴──────────────────────────────┐
+ *   │ NEEDS_CODE                        │ NEEDS_GEMMA
+ *   ▼                                   ▼
+ *  Gemma.generateCode()         Gemma.generateSuggestion()
+ *  → PythonExecutor              → streaming TTS
  *  → spoken result + optional actions
  */
 class GameContextProcessor(
@@ -51,6 +55,7 @@ class GameContextProcessor(
         Log.i(TAG, "Command='$command' → Intent=$intent")
 
         return when (intent) {
+
             IntentClassifier.Intent.LAUNCH_APP -> {
                 val appName = intentClassifier.extractAppName(command)
                 appFinderWorkflow?.findAndLaunch(appName, goHomeFirst = true)
@@ -58,11 +63,37 @@ class GameContextProcessor(
                 CompanionOutput.Handled
             }
 
-            IntentClassifier.Intent.SIMPLE_TAP ->
+            // Tap at a specific on-screen text label
+            IntentClassifier.Intent.TAP_LABEL -> {
+                val target = intentClassifier.extractTapTarget(command)
+                if (target.isBlank()) return CompanionOutput.DirectAction(ActionType.TAP)
+                val pos = gameState.findLabel(target)
+                    ?: return CompanionOutput.Error("\"$target\" not found on screen")
+                CompanionOutput.DirectAction(ActionType.TAP, pos.first, pos.second)
+            }
+
+            // Bare "tap" / "click" — center of screen
+            IntentClassifier.Intent.TAP_CENTER ->
                 CompanionOutput.DirectAction(ActionType.TAP)
 
-            IntentClassifier.Intent.SIMPLE_SWIPE ->
-                CompanionOutput.DirectAction(ActionType.SWIPE)
+            // Long press at label or center
+            IntentClassifier.Intent.LONG_PRESS -> {
+                val target = intentClassifier.extractLongPressTarget(command)
+                val (x, y) = if (target.isNotBlank()) {
+                    gameState.findLabel(target)
+                        ?: return CompanionOutput.Error("\"$target\" not found on screen")
+                } else 0.5f to 0.5f
+                CompanionOutput.DirectAction(ActionType.LONG_PRESS, x, y)
+            }
+
+            IntentClassifier.Intent.SWIPE_LEFT  -> CompanionOutput.DirectAction(ActionType.SWIPE_LEFT)
+            IntentClassifier.Intent.SWIPE_RIGHT -> CompanionOutput.DirectAction(ActionType.SWIPE_RIGHT)
+            IntentClassifier.Intent.SWIPE_UP    -> CompanionOutput.DirectAction(ActionType.SWIPE_UP)
+            IntentClassifier.Intent.SWIPE_DOWN  -> CompanionOutput.DirectAction(ActionType.SWIPE_DOWN)
+
+            IntentClassifier.Intent.GO_BACK     -> CompanionOutput.DirectAction(ActionType.GO_BACK)
+            IntentClassifier.Intent.GO_HOME     -> CompanionOutput.DirectAction(ActionType.GO_HOME)
+            IntentClassifier.Intent.OPEN_RECENTS -> CompanionOutput.DirectAction(ActionType.OPEN_RECENTS)
 
             IntentClassifier.Intent.NEEDS_CODE -> {
                 val codeResult = gemmaEngine.generateCode(command, gameState)
@@ -92,7 +123,6 @@ class GameContextProcessor(
 
     /**
      * Parses action lines emitted by Gemma-generated Python via print().
-     * Recognised formats:
      *   tap <normX> <normY>
      *   swipe <normX1> <normY1> <normX2> <normY2>
      */
@@ -123,30 +153,29 @@ class GameContextProcessor(
     // ── Output types ──────────────────────────────────────────────────────────
 
     sealed class CompanionOutput {
-        /** Action fully handled internally (e.g. app finder). No further dispatch needed. */
         object Handled : CompanionOutput()
 
-        /** Rule-based intent — execute the gesture directly, no AI cost. */
-        data class DirectAction(val type: ActionType) : CompanionOutput()
-
         /**
-         * Gemma generated Python; PythonExecutor ran it.
-         * [output] is the full stdout. [actions] are parsed tap/swipe directives
-         * extracted from lines like `print("tap 0.5 0.85")`.
+         * Direct gesture or navigation.
+         * [normX], [normY] are the target position (0–1) for TAP and LONG_PRESS.
+         * Swipe and navigation types ignore these fields.
          */
+        data class DirectAction(
+            val type: ActionType,
+            val normX: Float = 0.5f,
+            val normY: Float = 0.5f
+        ) : CompanionOutput()
+
         data class CodeResult(
             val code: String,
             val output: String,
             val actions: List<ActionInstruction> = emptyList()
         ) : CompanionOutput()
 
-        /** Gemma produces a streaming natural-language suggestion. */
         data class StreamingSuggestion(val tokens: Flow<String>) : CompanionOutput()
-
         data class Error(val message: String) : CompanionOutput()
     }
 
-    /** Screen action emitted by Gemma-generated Python output. */
     sealed class ActionInstruction {
         data class Tap(val normX: Float, val normY: Float) : ActionInstruction()
         data class Swipe(
@@ -155,7 +184,17 @@ class GameContextProcessor(
         ) : ActionInstruction()
     }
 
-    enum class ActionType { TAP, SWIPE }
+    enum class ActionType {
+        TAP,            // tap at (normX, normY)
+        LONG_PRESS,     // long press at (normX, normY)
+        SWIPE_LEFT,
+        SWIPE_RIGHT,
+        SWIPE_UP,
+        SWIPE_DOWN,
+        GO_BACK,
+        GO_HOME,
+        OPEN_RECENTS
+    }
 
     companion object {
         private const val TAG = "GameContextProcessor"
