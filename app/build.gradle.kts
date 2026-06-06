@@ -97,4 +97,9 @@ dependencies {
 
     // MediaPipe Vision (screen object detection)
     implementation(libs.mediapipe.tasks.vision)
+
+    // ML Kit — on-device OCR (text recognition, no training needed)
+    implementation(libs.mlkit.text.recognition)
+    // ML Kit — on-device object detection (UI elements, no training needed)
+    implementation(libs.mlkit.object.detection)
 }

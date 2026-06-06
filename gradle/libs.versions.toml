@@ -10,6 +10,8 @@ coroutines = "1.11.0"
 litert = "2.1.0"
 litertlm = "latest.release"
 mediapipeTasksVision = "0.10.27"
+mlkitTextRecognition = "16.0.1"
+mlkitObjectDetection = "17.0.2"
 chaquopy = "17.0.0"
 
 [libraries]
@@ -33,6 +35,9 @@ litert-gpu = { group = "com.google.ai.edge.litert", name = "litert-gpu", version
 litertlm-android = { group = "com.google.ai.edge.litertlm", name = "litertlm-android", version.ref = "litertlm" }
 # MediaPipe Vision for screen understanding (object detection, image segmentation)
 mediapipe-tasks-vision = { group = "com.google.mediapipe", name = "tasks-vision", version.ref = "mediapipeTasksVision" }
+# ML Kit — bundled (offline, no Play Services needed)
+mlkit-text-recognition = { group = "com.google.mlkit", name = "text-recognition", version.ref = "mlkitTextRecognition" }
+mlkit-object-detection = { group = "com.google.mlkit", name = "object-detection", version.ref = "mlkitObjectDetection" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

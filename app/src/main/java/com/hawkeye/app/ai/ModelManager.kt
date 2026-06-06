@@ -32,10 +32,10 @@ class ModelManager(private val context: Context) {
             try {
                 PythonExecutor.init(context)
 
-                _state.value = LoadState.Loading("Loading screen analyzer…")
+                _state.value = LoadState.Loading("Initializing vision (ML Kit)…")
                 _screenAnalyzer = ScreenAnalyzer(context).also { it.initialize() }
 
-                _state.value = LoadState.Loading("Loading intent classifier…")
+                _state.value = LoadState.Loading("Initializing intent classifier…")
                 _intentClassifier = IntentClassifier(context).also { it.initialize() }
 
                 _state.value = LoadState.Loading("Loading Gemma 4…")

@@ -85,7 +85,12 @@ class GemmaEngine(private val context: Context) {
         You are a Python code generator for a gaming companion app.
         Available: math, numpy (as np), basic builtins. No file I/O or network.
 
-        Game context — scene: ${gameState.scene} (${(gameState.confidence * 100).toInt()}% confident)
+        Game context:
+        - Scene: ${gameState.scene}
+        - Visible text: ${gameState.allText.take(200)}
+        - Numbers on screen: ${gameState.numbers.take(10)}
+        - UI elements: ${gameState.uiElements.map { it.type.name }.distinct()}
+
         Player request: "$command"
 
         Output ONLY a Python code block between triple backticks.
@@ -99,7 +104,9 @@ class GemmaEngine(private val context: Context) {
 
     private fun buildSuggestionPrompt(command: String, gameState: ScreenAnalyzer.GameState) = """
         You are Hawkeye, a concise on-device gaming companion.
-        Scene: ${gameState.scene}. Player says: "$command"
+        Scene: ${gameState.scene}.
+        Visible text: ${gameState.allText.take(200)}
+        Player says: "$command"
         Reply in 1–2 short sentences. No markdown. Be direct and helpful.
     """.trimIndent()
 
