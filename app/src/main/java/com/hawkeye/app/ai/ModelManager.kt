@@ -26,27 +26,11 @@ class ModelManager(private val context: Context) {
     val processor: GameContextProcessor
         get() = _processor ?: error("Models not loaded. Call loadModels() first.")
 
-    // ── Public API ────────────────────────────────────────────────────────────
-
     fun loadModels() {
         if (_state.value is LoadState.Ready || _state.value is LoadState.Loading
             || _state.value is LoadState.Downloading) return
         scope.launch { doLoad() }
     }
-
-    /**
-     * Stores the HuggingFace token and immediately (re)triggers loading if we
-     * were blocked waiting for a token.
-     */
-    fun setHfToken(token: String) {
-        prefs().edit().putString(PREF_HF_TOKEN, token.trim()).apply()
-        if (_state.value is LoadState.NeedsToken) {
-            _state.value = LoadState.Idle
-            scope.launch { doLoad() }
-        }
-    }
-
-    fun getHfToken(): String = prefs().getString(PREF_HF_TOKEN, "") ?: ""
 
     fun release() {
         _gemmaEngine?.release()
@@ -66,27 +50,19 @@ class ModelManager(private val context: Context) {
         try {
             PythonExecutor.init(context)
 
-            // ── Model download (if needed) ────────────────────────────────
+            // Download model on first launch if not already present
             val modelFile = File(context.getExternalFilesDir(null), GemmaEngine.MODEL_FILE)
             if (!modelFile.exists() || modelFile.length() == 0L) {
-                val token = getHfToken()
-                if (token.isBlank()) {
-                    Log.w(TAG, "Model not found and no HF token set — waiting for token")
-                    _state.value = LoadState.NeedsToken
-                    return
-                }
-                downloadModel(modelFile, token)
-                // downloadModel() returns only on success; any error throws
+                downloadModel(modelFile)
             }
 
-            // ── LiteRT-LM init ────────────────────────────────────────────
             _state.value = LoadState.Loading("Initializing vision (ML Kit)…")
             _screenAnalyzer = ScreenAnalyzer(context).also { it.initialize() }
 
             _state.value = LoadState.Loading("Initializing intent classifier…")
             _intentClassifier = IntentClassifier(context).also { it.initialize() }
 
-            _state.value = LoadState.Loading("Loading Gemma 3n E2B…")
+            _state.value = LoadState.Loading("Loading Gemma 4 E2B…")
             _gemmaEngine = GemmaEngine(context).also { it.initialize() }
 
             // AppFinderWorkflow needs ActionExecutor + SpeechOutput from CompanionService.
@@ -105,29 +81,30 @@ class ModelManager(private val context: Context) {
         }
     }
 
-    /** Downloads the model with progress updates; throws on failure. */
-    private suspend fun downloadModel(dest: File, token: String) {
+    private suspend fun downloadModel(dest: File) {
         Log.i(TAG, "Downloading model to ${dest.absolutePath}")
         val result = ModelDownloader.ensureModel(
             destFile = dest,
             downloadUrl = MODEL_DOWNLOAD_URL,
-            bearerToken = token,
+            bearerToken = null,
             onProgress = { downloaded, total ->
                 if (total > 0L) {
-                    val fraction = downloaded.toFloat() / total
-                    val dlMb = (downloaded / MB).toInt()
-                    val totalMb = (total / MB).toInt()
-                    _state.value = LoadState.Downloading(fraction, dlMb, totalMb)
+                    _state.value = LoadState.Downloading(
+                        progress = downloaded.toFloat() / total,
+                        downloadedMb = (downloaded / MB).toInt(),
+                        totalMb = (total / MB).toInt()
+                    )
                 } else {
-                    val dlMb = (downloaded / MB).toInt()
-                    _state.value = LoadState.Downloading(-1f, dlMb, -1)
+                    _state.value = LoadState.Downloading(
+                        progress = -1f,
+                        downloadedMb = (downloaded / MB).toInt(),
+                        totalMb = -1
+                    )
                 }
             }
         )
-        result.getOrThrow()   // propagates exception → caught in doLoad()
+        result.getOrThrow()
     }
-
-    private fun prefs() = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     // ── State ─────────────────────────────────────────────────────────────────
 
@@ -136,15 +113,13 @@ class ModelManager(private val context: Context) {
         data class Loading(val message: String) : LoadState()
         /**
          * [progress] is 0–1, or -1 if total size is unknown.
-         * [downloadedMb] and [totalMb] are in mebibytes; [totalMb] is -1 if unknown.
+         * [totalMb] is -1 if unknown.
          */
         data class Downloading(
             val progress: Float,
             val downloadedMb: Int,
             val totalMb: Int
         ) : LoadState()
-        /** Model file absent and no HuggingFace token stored yet. */
-        object NeedsToken : LoadState()
         object Ready : LoadState()
         data class Error(val message: String) : LoadState()
     }
@@ -152,14 +127,12 @@ class ModelManager(private val context: Context) {
     companion object {
         private const val TAG = "ModelManager"
         private const val MB = 1_048_576L
-        private const val PREFS_NAME = "hawkeye_prefs"
-        private const val PREF_HF_TOKEN = "hf_token"
 
         /**
-         * HuggingFace resolve URL for the Gemma 3n E2B INT4 LiteRT-LM binary.
-         * Update this path if the model repo renames the file.
+         * Public (Apache-2.0, no auth) Gemma 4 E2B model in LiteRT-LM format.
+         * Hosted by the litert-community org on HuggingFace.
          */
         private const val MODEL_DOWNLOAD_URL =
-            "https://huggingface.co/google/gemma-3n-E2B-it-litert-preview/resolve/main/gemma3n-e2b.bin"
+            "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/model.litertlm"
     }
 }

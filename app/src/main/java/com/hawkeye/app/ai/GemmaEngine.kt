@@ -189,7 +189,7 @@ class GemmaEngine(private val context: Context) {
 
     companion object {
         private const val TAG = "GemmaEngine"
-        const val MODEL_FILE = "gemma3n-e2b.bin"
+        const val MODEL_FILE = "gemma4-e2b.litertlm"
         private const val MAX_TOKENS = 512
         private const val HISTORY_CAPACITY = 5
         private const val HISTORY_SNIPPET_LEN = 300

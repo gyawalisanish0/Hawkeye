@@ -31,8 +31,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -82,7 +80,6 @@ class MainActivity : ComponentActivity() {
 
 // ── Root screen ───────────────────────────────────────────────────────────────
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HawkeyeScreen(
     viewModel: MainViewModel,
@@ -120,13 +117,7 @@ private fun HawkeyeScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(vertical = 16.dp)
         ) {
-            item {
-                ModelStatusCard(
-                    state = modelState,
-                    savedToken = viewModel.getHfToken(),
-                    onTokenSave = viewModel::setHfToken,
-                )
-            }
+            item { ModelStatusCard(modelState) }
 
             item {
                 PermissionsCard(
@@ -177,31 +168,10 @@ private fun HawkeyeScreen(
 // ── Cards ─────────────────────────────────────────────────────────────────────
 
 @Composable
-private fun ModelStatusCard(
-    state: ModelManager.LoadState,
-    savedToken: String,
-    onTokenSave: (String) -> Unit,
-) {
-    var showTokenSheet by remember { mutableStateOf(false) }
-    // Pre-populate token field when sheet opens
-    var tokenField by remember(showTokenSheet) { mutableStateOf(savedToken) }
-
-    if (showTokenSheet) {
-        HfTokenSheet(
-            initial = tokenField,
-            onDismiss = { showTokenSheet = false },
-            onSave = { t -> onTokenSave(t); showTokenSheet = false }
-        )
-    }
-
+private fun ModelStatusCard(state: ModelManager.LoadState) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("AI Models", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                IconButton(onClick = { showTokenSheet = true }, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Default.VpnKey, "HuggingFace token", modifier = Modifier.size(18.dp))
-                }
-            }
+            Text("AI Models", style = MaterialTheme.typography.titleMedium)
             when (state) {
                 is ModelManager.LoadState.Idle ->
                     ModelRow("Models", Icons.Default.HourglassEmpty, "Idle", Color.Gray)
@@ -215,8 +185,8 @@ private fun ModelStatusCard(
                     val label = if (state.totalMb > 0)
                         "${state.downloadedMb} / ${state.totalMb} MB"
                     else
-                        "${state.downloadedMb} MB downloaded"
-                    ModelRow("Gemma 3n E2B", Icons.Default.Download, label, MaterialTheme.colorScheme.primary)
+                        "${state.downloadedMb} MB…"
+                    ModelRow("Gemma 4 E2B", Icons.Default.Download, label, MaterialTheme.colorScheme.primary)
                     if (state.progress >= 0f) {
                         LinearProgressIndicator(
                             progress = { state.progress },
@@ -227,73 +197,15 @@ private fun ModelStatusCard(
                     }
                 }
 
-                is ModelManager.LoadState.NeedsToken -> {
-                    ModelRow(
-                        "Model Required",
-                        Icons.Default.VpnKey,
-                        "Enter HuggingFace token to download",
-                        MaterialTheme.colorScheme.tertiary
-                    )
-                    Button(
-                        onClick = { showTokenSheet = true },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Enter HuggingFace Token") }
-                }
-
                 is ModelManager.LoadState.Ready -> {
                     ModelRow("Intent Classifier", Icons.Default.Psychology, "Ready", okColor)
-                    ModelRow("Gemma 3n E2B", Icons.Default.AutoAwesome, "Ready", okColor)
+                    ModelRow("Gemma 4 E2B", Icons.Default.AutoAwesome, "Ready", okColor)
                     ModelRow("Python Runtime", Icons.Default.Code, "Ready", okColor)
                 }
 
                 is ModelManager.LoadState.Error ->
                     ModelRow("Error", Icons.Default.ErrorOutline, state.message, MaterialTheme.colorScheme.error)
             }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun HfTokenSheet(initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
-    var token by remember { mutableStateOf(initial) }
-    var hidden by remember { mutableStateOf(true) }
-
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(
-            Modifier
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text("HuggingFace Token", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "Required to download the gated Gemma 3n E2B model. " +
-                "Generate a token at huggingface.co/settings/tokens (read scope is enough).",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            OutlinedTextField(
-                value = token,
-                onValueChange = { token = it },
-                label = { Text("hf_...") },
-                singleLine = true,
-                visualTransformation = if (hidden) PasswordVisualTransformation() else VisualTransformation.None,
-                trailingIcon = {
-                    IconButton(onClick = { hidden = !hidden }) {
-                        Icon(
-                            if (hidden) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                            contentDescription = null
-                        )
-                    }
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
-            Button(
-                onClick = { onSave(token) },
-                enabled = token.isNotBlank(),
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Save & Download") }
         }
     }
 }
