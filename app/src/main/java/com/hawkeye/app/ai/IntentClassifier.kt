@@ -1,4 +1,4 @@
-package com.hawkeye.app.ai
+package sg.act.hawkeye.ai
 
 import android.content.Context
 import android.util.Log

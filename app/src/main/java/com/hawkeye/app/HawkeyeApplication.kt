@@ -1,10 +1,10 @@
-package com.hawkeye.app
+package sg.act.hawkeye
 
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
-import com.hawkeye.app.ai.ModelManager
+import sg.act.hawkeye.ai.ModelManager
 
 class HawkeyeApplication : Application() {
 

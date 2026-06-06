@@ -1,4 +1,4 @@
-package com.hawkeye.app.utils
+package sg.act.hawkeye.utils
 
 import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo

@@ -1,4 +1,4 @@
-package com.hawkeye.app.capture
+package sg.act.hawkeye.capture
 
 import android.content.Context
 import android.graphics.Bitmap

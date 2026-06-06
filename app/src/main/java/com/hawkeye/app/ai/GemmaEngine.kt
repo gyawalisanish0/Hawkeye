@@ -1,4 +1,4 @@
-package com.hawkeye.app.ai
+package sg.act.hawkeye.ai
 
 import android.content.Context
 import android.util.Log
@@ -50,7 +50,7 @@ class GemmaEngine(private val context: Context) {
 
     /**
      * Generates Python code for a calculation / logic task.
-     * The code is executed by [com.hawkeye.app.execution.PythonExecutor].
+     * The code is executed by [sg.act.hawkeye.execution.PythonExecutor].
      * Output lines matching "tap X Y" or "swipe X1 Y1 X2 Y2" are action directives.
      */
     suspend fun generateCode(command: String, gameState: ScreenAnalyzer.GameState): CodeResult =

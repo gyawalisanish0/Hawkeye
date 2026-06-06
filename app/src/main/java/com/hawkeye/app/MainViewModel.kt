@@ -1,11 +1,11 @@
-package com.hawkeye.app
+package sg.act.hawkeye
 
 import android.app.Application
 import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.hawkeye.app.ai.ModelManager
-import com.hawkeye.app.utils.PermissionHelper
+import sg.act.hawkeye.ai.ModelManager
+import sg.act.hawkeye.utils.PermissionHelper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow

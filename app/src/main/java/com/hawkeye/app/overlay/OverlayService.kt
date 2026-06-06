@@ -1,4 +1,4 @@
-package com.hawkeye.app.overlay
+package sg.act.hawkeye.overlay
 
 import android.app.Notification
 import android.app.PendingIntent
@@ -17,9 +17,9 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import androidx.core.app.NotificationCompat
-import com.hawkeye.app.HawkeyeApplication
-import com.hawkeye.app.MainActivity
-import com.hawkeye.app.ui.theme.HawkeyeTheme
+import sg.act.hawkeye.HawkeyeApplication
+import sg.act.hawkeye.MainActivity
+import sg.act.hawkeye.ui.theme.HawkeyeTheme
 
 /**
  * Full-screen transparent overlay service.

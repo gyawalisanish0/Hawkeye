@@ -1,4 +1,4 @@
-package com.hawkeye.app
+package sg.act.hawkeye
 
 import android.app.Notification
 import android.app.PendingIntent
@@ -8,14 +8,14 @@ import android.os.IBinder
 import android.util.Log
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
-import com.hawkeye.app.ai.GameContextProcessor
-import com.hawkeye.app.ai.ScreenAnalyzer
-import com.hawkeye.app.capture.ScreenCaptureService
-import com.hawkeye.app.execution.ActionExecutor
-import com.hawkeye.app.execution.AppFinderWorkflow
-import com.hawkeye.app.overlay.OverlayService
-import com.hawkeye.app.tts.SpeechOutput
-import com.hawkeye.app.voice.VoiceCommandListener
+import sg.act.hawkeye.ai.GameContextProcessor
+import sg.act.hawkeye.ai.ScreenAnalyzer
+import sg.act.hawkeye.capture.ScreenCaptureService
+import sg.act.hawkeye.execution.ActionExecutor
+import sg.act.hawkeye.execution.AppFinderWorkflow
+import sg.act.hawkeye.overlay.OverlayService
+import sg.act.hawkeye.tts.SpeechOutput
+import sg.act.hawkeye.voice.VoiceCommandListener
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

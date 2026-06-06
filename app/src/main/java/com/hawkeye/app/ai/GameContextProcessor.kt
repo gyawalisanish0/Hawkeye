@@ -1,9 +1,9 @@
-package com.hawkeye.app.ai
+package sg.act.hawkeye.ai
 
 import android.graphics.Bitmap
 import android.util.Log
-import com.hawkeye.app.execution.AppFinderWorkflow
-import com.hawkeye.app.execution.PythonExecutor
+import sg.act.hawkeye.execution.AppFinderWorkflow
+import sg.act.hawkeye.execution.PythonExecutor
 import kotlinx.coroutines.flow.Flow
 
 /**

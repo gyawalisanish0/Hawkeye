@@ -1,4 +1,4 @@
-package com.hawkeye.app
+package sg.act.hawkeye
 
 import android.Manifest
 import android.content.Intent
@@ -34,8 +34,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.hawkeye.app.ai.ModelManager
-import com.hawkeye.app.ui.theme.HawkeyeTheme
+import sg.act.hawkeye.ai.ModelManager
+import sg.act.hawkeye.ui.theme.HawkeyeTheme
 
 class MainActivity : ComponentActivity() {
 

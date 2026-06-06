@@ -1,12 +1,12 @@
-package com.hawkeye.app.execution
+package sg.act.hawkeye.execution
 
 import android.graphics.Bitmap
 import android.util.Log
-import com.hawkeye.app.accessibility.HawkeyeAccessibilityService
-import com.hawkeye.app.capture.ScreenCaptureService
-import com.hawkeye.app.tts.SpeechOutput
-import com.hawkeye.app.vision.GameTextRecognizer
-import com.hawkeye.app.vision.TextBlock
+import sg.act.hawkeye.accessibility.HawkeyeAccessibilityService
+import sg.act.hawkeye.capture.ScreenCaptureService
+import sg.act.hawkeye.tts.SpeechOutput
+import sg.act.hawkeye.vision.GameTextRecognizer
+import sg.act.hawkeye.vision.TextBlock
 import kotlinx.coroutines.delay
 
 /**

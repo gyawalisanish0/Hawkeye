@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.hawkeye.app"
+    namespace = "sg.act.hawkeye"
     compileSdk = 36
 
     defaultConfig {

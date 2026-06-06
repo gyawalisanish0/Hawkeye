@@ -1,4 +1,4 @@
-package com.hawkeye.app.overlay
+package sg.act.hawkeye.overlay
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
@@ -13,8 +13,8 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
-import com.hawkeye.app.execution.ActionEventBus
-import com.hawkeye.app.execution.ActionEventBus.ActionEvent
+import sg.act.hawkeye.execution.ActionEventBus
+import sg.act.hawkeye.execution.ActionEventBus.ActionEvent
 import kotlinx.coroutines.flow.collectLatest
 
 // ── Indicator data classes ────────────────────────────────────────────────────
