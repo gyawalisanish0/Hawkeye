@@ -3,102 +3,144 @@ package com.hawkeye.app.ai
 import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
-import com.google.ai.edge.litert.InterpreterApi
-import com.google.ai.edge.litert.support.image.ImageProcessor
-import com.google.ai.edge.litert.support.image.TensorImage
-import com.google.ai.edge.litert.support.image.ops.ResizeOp
+import com.hawkeye.app.vision.ColorAnalyzer
+import com.hawkeye.app.vision.ColorRegion
+import com.hawkeye.app.vision.GameTextRecognizer
+import com.hawkeye.app.vision.TextBlock
+import com.hawkeye.app.vision.UIElement
+import com.hawkeye.app.vision.UIElementFinder
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
-import java.io.FileInputStream
-import java.nio.MappedByteBuffer
-import java.nio.channels.FileChannel
 
 /**
- * Runs the custom screen-recognition neural network via LiteRT.
+ * Orchestrates all three vision modules:
+ *  - ML Kit OCR      → text blocks (HP values, labels, dialogue)
+ *  - ColorAnalyzer   → dominant color regions (bars, spheres, indicators)
+ *  - UIElementFinder → UI element detections (buttons, bars, skills)
  *
- * Model contract (assets/hawkeye_screen_model.tflite):
- *   Input:  [1, MODEL_HEIGHT, MODEL_WIDTH, 3]  float32 normalized [0,1]
- *   Output: [1, NUM_CLASSES]                   softmax probabilities
- *
- * Replace the model file and update NUM_CLASSES + CLASS_LABELS as your
- * custom NN evolves.
+ * Also runs the custom NN scene classifier once it's trained.
+ * Until then, scene is inferred from detected text + UI heuristics.
  */
 class ScreenAnalyzer(private val context: Context) {
 
-    private var interpreter: InterpreterApi? = null
-    private lateinit var imageProcessor: ImageProcessor
-
-    suspend fun initialize() = withContext(Dispatchers.IO) {
-        val options = InterpreterApi.Options().apply {
-            runtime = InterpreterApi.Options.TfLiteRuntime.FROM_SYSTEM_ONLY
-            addDelegateFactory(
-                com.google.ai.edge.litert.gpu.GpuDelegateFactory()
-            )
-        }
-        interpreter = InterpreterApi.create(loadModelBuffer(), options)
-        imageProcessor = ImageProcessor.Builder()
-            .add(ResizeOp(MODEL_HEIGHT, MODEL_WIDTH, ResizeOp.ResizeMethod.BILINEAR))
-            .build()
-        Log.i(TAG, "ScreenAnalyzer initialized")
+    suspend fun initialize() {
+        // No model to load — ML Kit + color analysis initialize lazily
+        Log.i(TAG, "ScreenAnalyzer ready (ML Kit OCR + ColorAnalyzer + UIElementFinder)")
     }
 
     suspend fun analyze(bitmap: Bitmap): GameState = withContext(Dispatchers.Default) {
-        val interp = interpreter ?: return@withContext GameState.Unknown
+        // Run all three analyses concurrently
+        val textDeferred = async(Dispatchers.Main) {
+            // ML Kit requires Main thread for task dispatch
+            runCatching { GameTextRecognizer.recognize(bitmap) }.getOrElse {
+                Log.w(TAG, "OCR failed: ${it.message}")
+                emptyList()
+            }
+        }
+        val colorDeferred = async {
+            runCatching { ColorAnalyzer.analyze(bitmap) }.getOrElse { emptyList() }
+        }
 
-        val tensorImage = imageProcessor.process(TensorImage.fromBitmap(bitmap))
-        val output = Array(1) { FloatArray(NUM_CLASSES) }
-        interp.run(tensorImage.buffer, output)
+        val textBlocks = textDeferred.await()
+        val colorRegions = colorDeferred.await()
 
-        val probs = output[0]
-        val topIdx = probs.indices.maxByOrNull { probs[it] } ?: return@withContext GameState.Unknown
-        val confidence = probs[topIdx]
+        val uiElements = runCatching {
+            UIElementFinder.detect(bitmap, colorRegions)
+        }.getOrElse {
+            Log.w(TAG, "UI detection failed: ${it.message}")
+            emptyList()
+        }
 
-        if (confidence < CONFIDENCE_THRESHOLD) return@withContext GameState.Unknown
+        val scene = inferScene(textBlocks, uiElements)
 
         GameState(
-            scene = CLASS_LABELS.getOrElse(topIdx) { "unknown" },
-            confidence = confidence,
-            rawProbabilities = probs.toList()
+            scene = scene,
+            confidence = 1f,
+            textBlocks = textBlocks,
+            colorRegions = colorRegions,
+            uiElements = uiElements,
+            screenWidth = bitmap.width,
+            screenHeight = bitmap.height
         )
     }
 
     fun release() {
-        interpreter?.close()
-        interpreter = null
+        // ML Kit client is managed by the SDK — no manual cleanup needed
+        Log.i(TAG, "ScreenAnalyzer released")
     }
 
-    private fun loadModelBuffer(): MappedByteBuffer {
-        val fd = context.assets.openFd(MODEL_ASSET)
-        return FileInputStream(fd.fileDescriptor).channel.map(
-            FileChannel.MapMode.READ_ONLY,
-            fd.startOffset,
-            fd.declaredLength
-        )
+    /**
+     * Infer game scene from text + UI signals while the custom NN is not yet trained.
+     * Replace this with the LiteRT model call once you have a trained model.
+     */
+    private fun inferScene(texts: List<TextBlock>, ui: List<UIElement>): String {
+        val allText = texts.joinToString(" ") { it.text }.uppercase()
+        val hasHPBar = ui.any { it.type == com.hawkeye.app.vision.UIElementType.HP_BAR }
+
+        return when {
+            "GAME OVER" in allText || "DEFEAT" in allText -> "game_over"
+            "VICTORY" in allText || "CLEAR" in allText    -> "stage_clear"
+            "LOADING" in allText                           -> "loading"
+            hasHPBar && ui.any { it.type == com.hawkeye.app.vision.UIElementType.SKILL_ICON }
+                                                           -> "combat"
+            "INVENTORY" in allText || "ITEMS" in allText  -> "inventory"
+            "SHOP" in allText || "BUY" in allText         -> "shop"
+            "MAP" in allText || "STAGE" in allText        -> "map"
+            ui.any { it.type == com.hawkeye.app.vision.UIElementType.DIALOG }
+                                                           -> "cutscene"
+            else                                           -> "in_game"
+        }
     }
 
     data class GameState(
         val scene: String,
         val confidence: Float,
-        val rawProbabilities: List<Float> = emptyList()
+        val textBlocks: List<TextBlock> = emptyList(),
+        val colorRegions: List<ColorRegion> = emptyList(),
+        val uiElements: List<UIElement> = emptyList(),
+        val screenWidth: Int = 0,
+        val screenHeight: Int = 0
     ) {
         companion object {
             val Unknown = GameState("unknown", 0f)
+        }
+
+        val allText: String get() = textBlocks.joinToString(" ") { it.text }
+        val numbers: List<Int> get() = GameTextRecognizer.extractNumbers(textBlocks).map { it.first }
+
+        /**
+         * Fuzzy-finds [query] in visible text blocks and returns its normalized
+         * screen position (0–1). Returns null if not found or screen size unknown.
+         *
+         * Word-overlap scoring: at least 50 % of query words must match.
+         */
+        fun findLabel(query: String): Pair<Float, Float>? {
+            if (screenWidth == 0 || screenHeight == 0) return null
+            val queryWords = query.lowercase().split(" ").filter { it.length > 1 }
+            if (queryWords.isEmpty()) {
+                // Single short word — exact match
+                val block = textBlocks.firstOrNull {
+                    it.text.lowercase().contains(query.lowercase())
+                } ?: return null
+                return block.bounds.centerX().toFloat() / screenWidth to
+                       block.bounds.centerY().toFloat() / screenHeight
+            }
+            return textBlocks.mapNotNull { block ->
+                val label = block.text.lowercase()
+                val score = queryWords.count { qw ->
+                    label.contains(qw) || qw.contains(label)
+                }.toFloat() / queryWords.size
+                if (score >= 0.5f) Triple(
+                    score,
+                    block.bounds.centerX().toFloat() / screenWidth,
+                    block.bounds.centerY().toFloat() / screenHeight
+                ) else null
+            }.maxByOrNull { it.first }?.let { it.second to it.third }
         }
     }
 
     companion object {
         private const val TAG = "ScreenAnalyzer"
-        private const val MODEL_ASSET = "hawkeye_screen_model.tflite"
-        private const val MODEL_WIDTH = 224
-        private const val MODEL_HEIGHT = 224
-        private const val CONFIDENCE_THRESHOLD = 0.6f
-
-        // Update these to match your trained model's output classes
-        private const val NUM_CLASSES = 10
-        private val CLASS_LABELS = listOf(
-            "main_menu", "in_game", "inventory", "map",
-            "combat", "cutscene", "loading", "shop",
-            "pause_menu", "game_over"
-        )
     }
 }
