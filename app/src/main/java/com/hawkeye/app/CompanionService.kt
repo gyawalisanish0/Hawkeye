@@ -78,7 +78,7 @@ class CompanionService : Service() {
 
         startVoiceLoop()
         _isRunning = true
-        speechOutput.speak("Hawkeye active")
+        speechOutput.speak("Hawkeye active — say Hawkeye to give a command")
         Log.i(TAG, "Companion started")
         return START_NOT_STICKY
     }

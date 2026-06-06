@@ -2,7 +2,11 @@ package com.hawkeye.app.voice
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -12,12 +16,23 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 
 /**
- * Continuous on-device voice command listener using Android SpeechRecognizer.
- * Emits recognized text as a [Flow] so collectors receive commands as they arrive.
+ * Wake-word gated voice command listener.
  *
- * Must be created on the main thread (SpeechRecognizer requirement).
+ * Passive phase: SpeechRecognizer runs in a tight loop, listening for
+ * the wake phrase "Hawkeye" (or variants). Partial results are enabled so
+ * activation fires as soon as the word is heard, without waiting for silence.
+ *
+ * Active phase: Triggered by the wake phrase. Plays a double-beep, listens
+ * for the real command, emits it, then returns to passive.
+ *
+ * Inline commands ("Hawkeye open maps") are handled in onResults by stripping
+ * the wake prefix before emitting — no need to say "Hawkeye" then wait.
+ *
+ * Must be started on the main thread (Android SpeechRecognizer requirement).
  */
 class VoiceCommandListener(private val context: Context) {
+
+    private enum class Phase { PASSIVE, ACTIVE }
 
     fun commandFlow(): Flow<String> = callbackFlow {
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
@@ -25,34 +40,91 @@ class VoiceCommandListener(private val context: Context) {
             return@callbackFlow
         }
 
+        var phase = Phase.PASSIVE
         val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
-        val intent = RecognizerIntent.getVoiceDetailsIntent(context) ?: Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+
+        fun passiveIntent() = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+            // Short silence timeout — snap back quickly if no speech
+            putExtra("android.speech.extra.SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS", 1500L)
+            putExtra("android.speech.extra.SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS", 1500L)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
         }
 
+        fun activeIntent() = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            putExtra("android.speech.extra.SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS", 2500L)
+            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+        }
+
+        fun activateListening() {
+            phase = Phase.ACTIVE
+            playTone(ToneGenerator.TONE_PROP_BEEP2, 180)   // double-beep = "I'm listening"
+            recognizer.startListening(activeIntent())
+            Log.i(TAG, "Active listening started")
+        }
+
         recognizer.setRecognitionListener(object : RecognitionListener {
-            override fun onResults(results: Bundle?) {
-                val text = results
+
+            // Passive only — fire on standalone wake word so we don't wait for silence
+            override fun onPartialResults(partial: Bundle?) {
+                if (phase != Phase.PASSIVE) return
+                val text = partial
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    ?.firstOrNull()
-                    ?.trim()
-                if (!text.isNullOrBlank()) {
-                    Log.d(TAG, "Recognized: $text")
-                    trySend(text)
+                    ?.firstOrNull()?.lowercase()?.trim() ?: return
+                // Only trigger on standalone wake word in partials (not mid-sentence)
+                if (WAKE_WORDS.any { text == it }) {
+                    Log.i(TAG, "Wake word spotted in partial: \"$text\"")
+                    recognizer.stopListening()
+                    activateListening()
                 }
-                // Restart to keep listening
-                recognizer.startListening(intent)
+            }
+
+            override fun onResults(results: Bundle?) {
+                val candidates = results
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?: emptyList<String>()
+                val text = candidates.firstOrNull()?.trim() ?: ""
+
+                when (phase) {
+                    Phase.PASSIVE -> {
+                        if (containsWakeWord(text)) {
+                            val command = stripWakeWord(text)
+                            if (command.isNotBlank()) {
+                                // Inline: "Hawkeye open maps" — no need for a second listen cycle
+                                Log.i(TAG, "Inline command after wake word: \"$command\"")
+                                playTone(ToneGenerator.TONE_PROP_BEEP2, 100)
+                                trySend(command)
+                            } else {
+                                activateListening()
+                            }
+                        }
+                        // Non-wake words in passive are silently discarded
+                        recognizer.startListening(passiveIntent())
+                    }
+
+                    Phase.ACTIVE -> {
+                        val command = stripWakeWord(text)
+                        if (command.isNotBlank()) {
+                            Log.d(TAG, "Command: \"$command\"")
+                            trySend(command)
+                        }
+                        playTone(ToneGenerator.TONE_PROP_BEEP, 120)   // single beep = "done"
+                        phase = Phase.PASSIVE
+                        recognizer.startListening(passiveIntent())
+                    }
+                }
             }
 
             override fun onError(error: Int) {
-                val msg = errorMessage(error)
-                Log.w(TAG, "Recognition error: $msg")
-                // Restart on recoverable errors
+                Log.w(TAG, "Recognition error (${phase.name}): ${errorMessage(error)}")
+                phase = Phase.PASSIVE
                 if (error != SpeechRecognizer.ERROR_CLIENT) {
-                    recognizer.startListening(intent)
+                    recognizer.startListening(passiveIntent())
                 }
             }
 
@@ -61,12 +133,11 @@ class VoiceCommandListener(private val context: Context) {
             override fun onRmsChanged(rmsdB: Float) = Unit
             override fun onBufferReceived(buffer: ByteArray?) = Unit
             override fun onEndOfSpeech() = Unit
-            override fun onPartialResults(partial: Bundle?) = Unit
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
         })
 
-        recognizer.startListening(intent)
-        Log.i(TAG, "Voice listener started")
+        recognizer.startListening(passiveIntent())
+        Log.i(TAG, "Voice listener started — waiting for wake word")
 
         awaitClose {
             recognizer.stopListening()
@@ -74,6 +145,39 @@ class VoiceCommandListener(private val context: Context) {
             Log.i(TAG, "Voice listener stopped")
         }
     }
+
+    // ── Wake word helpers ─────────────────────────────────────────────────────
+
+    private fun containsWakeWord(text: String): Boolean {
+        val lower = text.lowercase()
+        return WAKE_WORDS.any { lower.contains(it) }
+    }
+
+    /** Strips the leading wake phrase so "Hawkeye open maps" → "open maps". */
+    private fun stripWakeWord(text: String): String {
+        var result = text.lowercase().trim()
+        for (wake in WAKE_WORDS) {
+            if (result.startsWith(wake)) {
+                result = result.removePrefix(wake).trim()
+                break
+            }
+        }
+        return result
+    }
+
+    // ── Audio feedback ────────────────────────────────────────────────────────
+
+    private fun playTone(type: Int, durationMs: Int) {
+        try {
+            val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, TONE_VOLUME)
+            tg.startTone(type, durationMs)
+            Handler(Looper.getMainLooper()).postDelayed({ tg.release() }, (durationMs + 150).toLong())
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not play tone", e)
+        }
+    }
+
+    // ── Error decoding ────────────────────────────────────────────────────────
 
     private fun errorMessage(code: Int) = when (code) {
         SpeechRecognizer.ERROR_AUDIO -> "Audio error"
@@ -90,5 +194,15 @@ class VoiceCommandListener(private val context: Context) {
 
     companion object {
         private const val TAG = "VoiceCommandListener"
+        private const val TONE_VOLUME = 60  // 0–100
+
+        /** All forms that count as the wake phrase (checked lowercase). */
+        private val WAKE_WORDS = listOf(
+            "hawkeye",
+            "hawk eye",
+            "hey hawkeye",
+            "hey hawk eye",
+            "ok hawkeye",
+        )
     }
 }
