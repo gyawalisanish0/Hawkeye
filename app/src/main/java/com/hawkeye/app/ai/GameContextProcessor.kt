@@ -11,14 +11,19 @@ import kotlinx.coroutines.flow.Flow
  *
  *   Voice command
  *        │
- *   IntentClassifier (mini NN — fast, no Gemma)
+ *   IntentClassifier (rule-based fast path — no model cost)
  *        │
- *   ┌────┴──────────────────────────┐
- *   │ SIMPLE_TAP / SIMPLE_SWIPE    │ NEEDS_CODE            │ NEEDS_GEMMA
- *   ▼                               ▼                       ▼
- *  DirectAction              Gemma.generateCode()    Gemma.generateSuggestion()
- *  (no AI cost)              → PythonExecutor         → HUD streaming text
- *                            → result on HUD
+ *   ┌────┴──────────────────────────────────┐
+ *   │ LAUNCH_APP                            │ SIMPLE_TAP / SIMPLE_SWIPE
+ *   ▼                                       ▼
+ *  AppFinderWorkflow                   DirectAction (no AI)
+ *        │
+ *   ┌────┴──────────────────────────────────┐
+ *   │ NEEDS_CODE                            │ NEEDS_GEMMA
+ *   ▼                                       ▼
+ *  Gemma.generateCode()             Gemma.generateSuggestion()
+ *  → PythonExecutor                 → streaming HUD / TTS
+ *  → spoken result + optional actions
  */
 class GameContextProcessor(
     private val screenAnalyzer: ScreenAnalyzer,
@@ -38,10 +43,6 @@ class GameContextProcessor(
 
     // ── Command routing ───────────────────────────────────────────────────────
 
-    /**
-     * Routes [command] through the pipeline and returns a [CompanionOutput].
-     * Gemma is only called when [IntentClassifier] decides it's necessary.
-     */
     suspend fun process(
         command: String,
         gameState: ScreenAnalyzer.GameState
@@ -68,9 +69,11 @@ class GameContextProcessor(
                 when (codeResult) {
                     is GemmaEngine.CodeResult.Success -> {
                         val execResult = PythonExecutor.execute(codeResult.code)
+                        val output = execResult.getOrElse { "Execution error: ${it.message}" }
                         CompanionOutput.CodeResult(
                             code = codeResult.code,
-                            output = execResult.getOrElse { "Execution error: ${it.message}" }
+                            output = output,
+                            actions = parseActionDirectives(output)
                         )
                     }
                     is GemmaEngine.CodeResult.Error ->
@@ -85,22 +88,71 @@ class GameContextProcessor(
         }
     }
 
+    // ── Action directive parsing ──────────────────────────────────────────────
+
+    /**
+     * Parses action lines emitted by Gemma-generated Python via print().
+     * Recognised formats:
+     *   tap <normX> <normY>
+     *   swipe <normX1> <normY1> <normX2> <normY2>
+     */
+    private fun parseActionDirectives(output: String): List<ActionInstruction> {
+        val actions = mutableListOf<ActionInstruction>()
+        output.lines().forEach { line ->
+            val parts = line.trim().split(" ")
+            when (parts.firstOrNull()) {
+                "tap" -> if (parts.size >= 3) {
+                    val x = parts[1].toFloatOrNull() ?: return@forEach
+                    val y = parts[2].toFloatOrNull() ?: return@forEach
+                    if (x in 0f..1f && y in 0f..1f)
+                        actions.add(ActionInstruction.Tap(x, y))
+                }
+                "swipe" -> if (parts.size >= 5) {
+                    val x1 = parts[1].toFloatOrNull() ?: return@forEach
+                    val y1 = parts[2].toFloatOrNull() ?: return@forEach
+                    val x2 = parts[3].toFloatOrNull() ?: return@forEach
+                    val y2 = parts[4].toFloatOrNull() ?: return@forEach
+                    if (listOf(x1, y1, x2, y2).all { it in 0f..1f })
+                        actions.add(ActionInstruction.Swipe(x1, y1, x2, y2))
+                }
+            }
+        }
+        return actions
+    }
+
     // ── Output types ──────────────────────────────────────────────────────────
 
     sealed class CompanionOutput {
         /** Action fully handled internally (e.g. app finder). No further dispatch needed. */
         object Handled : CompanionOutput()
 
-        /** Mini NN is confident — execute the gesture directly, no AI cost. */
+        /** Rule-based intent — execute the gesture directly, no AI cost. */
         data class DirectAction(val type: ActionType) : CompanionOutput()
 
-        /** Gemma generated Python; PythonExecutor ran it; [output] is the result. */
-        data class CodeResult(val code: String, val output: String) : CompanionOutput()
+        /**
+         * Gemma generated Python; PythonExecutor ran it.
+         * [output] is the full stdout. [actions] are parsed tap/swipe directives
+         * extracted from lines like `print("tap 0.5 0.85")`.
+         */
+        data class CodeResult(
+            val code: String,
+            val output: String,
+            val actions: List<ActionInstruction> = emptyList()
+        ) : CompanionOutput()
 
-        /** Gemma produces a streaming natural-language suggestion for the HUD. */
+        /** Gemma produces a streaming natural-language suggestion. */
         data class StreamingSuggestion(val tokens: Flow<String>) : CompanionOutput()
 
         data class Error(val message: String) : CompanionOutput()
+    }
+
+    /** Screen action emitted by Gemma-generated Python output. */
+    sealed class ActionInstruction {
+        data class Tap(val normX: Float, val normY: Float) : ActionInstruction()
+        data class Swipe(
+            val normX1: Float, val normY1: Float,
+            val normX2: Float, val normY2: Float
+        ) : ActionInstruction()
     }
 
     enum class ActionType { TAP, SWIPE }

@@ -12,18 +12,26 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * On-device Gemma 4 via LiteRT-LM.
+ * On-device Gemma 3n E2B via LiteRT-LM.
  *
- * Gemma is invoked selectively — only when IntentClassifier routes
- * NEEDS_CODE or NEEDS_GEMMA. Simple tap/swipe commands never reach here.
+ * Gemma 3n uses the MatFormer / Per-Layer Embedding architecture — effective 2B
+ * footprint with near-7B quality. Runs at 30-50 tok/s on Adreno GPU via OpenCL.
+ * Place the INT4 model at: getExternalFilesDir(null)/gemma3n-e2b.bin
+ *
+ * Maintains a rolling session history (last [HISTORY_CAPACITY] exchanges) so
+ * Gemma remembers recent commands and their results — critical for multi-step
+ * calculations and context-aware action planning.
  *
  * Two generation modes:
- *  - [generateCode]       → outputs executable Python for PythonExecutor
- *  - [generateSuggestion] → outputs a concise natural-language HUD tip
+ *  - [generateCode]       → Python for PythonExecutor; may embed tap/swipe directives
+ *  - [generateSuggestion] → concise natural-language spoken tip (streaming)
  */
 class GemmaEngine(private val context: Context) {
 
     private var llm: LlmInference? = null
+
+    // Rolling history of (user-prompt-snippet, model-response-snippet)
+    private val sessionHistory = ArrayDeque<Pair<String, String>>(HISTORY_CAPACITY)
 
     suspend fun initialize() = withContext(Dispatchers.IO) {
         val modelPath = File(context.getExternalFilesDir(null), MODEL_FILE).absolutePath
@@ -36,19 +44,27 @@ class GemmaEngine(private val context: Context) {
         Log.i(TAG, "GemmaEngine ready — model: $modelPath")
     }
 
+    fun clearHistory() = sessionHistory.clear()
+
     // ── Code generation ───────────────────────────────────────────────────────
 
     /**
      * Generates Python code for a calculation / logic task.
-     * The code will be executed by [com.hawkeye.app.execution.PythonExecutor].
+     * The code is executed by [com.hawkeye.app.execution.PythonExecutor].
+     * Output lines matching "tap X Y" or "swipe X1 Y1 X2 Y2" are action directives.
      */
     suspend fun generateCode(command: String, gameState: ScreenAnalyzer.GameState): CodeResult =
         withContext(Dispatchers.Default) {
             val inference = llm ?: return@withContext CodeResult.Error("Not initialized")
-            val prompt = buildCodePrompt(command, gameState)
+            val userPrompt = buildCodePrompt(command, gameState)
+            val fullPrompt = buildConversation(userPrompt)
             try {
-                val raw = inference.generateResponse(prompt)
-                extractCode(raw)
+                val raw = inference.generateResponse(fullPrompt)
+                val result = extractCode(raw)
+                if (result is CodeResult.Success) {
+                    addHistory(userPrompt.take(HISTORY_SNIPPET_LEN), raw.take(HISTORY_SNIPPET_LEN))
+                }
+                result
             } catch (e: Exception) {
                 Log.e(TAG, "Code generation failed", e)
                 CodeResult.Error(e.message ?: "Generation failed")
@@ -58,7 +74,8 @@ class GemmaEngine(private val context: Context) {
     // ── Suggestion generation ─────────────────────────────────────────────────
 
     /**
-     * Generates a concise HUD suggestion. Streaming — collect tokens as they arrive.
+     * Streaming natural-language suggestion. Collect tokens as they arrive.
+     * History is updated once streaming completes.
      */
     fun generateSuggestion(command: String, gameState: ScreenAnalyzer.GameState): Flow<String> =
         callbackFlow {
@@ -66,10 +83,19 @@ class GemmaEngine(private val context: Context) {
                 close(IllegalStateException("Not initialized"))
                 return@callbackFlow
             }
-            val prompt = buildSuggestionPrompt(command, gameState)
-            inference.generateResponseAsync(prompt) { partial, done ->
+            val userPrompt = buildSuggestionPrompt(command, gameState)
+            val fullPrompt = buildConversation(userPrompt)
+            val accumulated = StringBuilder()
+            inference.generateResponseAsync(fullPrompt) { partial, done ->
+                accumulated.append(partial)
                 trySend(partial)
-                if (done) close()
+                if (done) {
+                    addHistory(
+                        userPrompt.take(HISTORY_SNIPPET_LEN),
+                        accumulated.toString().take(HISTORY_SNIPPET_LEN)
+                    )
+                    close()
+                }
             }
             awaitClose {}
         }
@@ -77,14 +103,40 @@ class GemmaEngine(private val context: Context) {
     fun release() {
         llm?.close()
         llm = null
+        sessionHistory.clear()
+    }
+
+    // ── Session management ────────────────────────────────────────────────────
+
+    private fun addHistory(userSnippet: String, modelSnippet: String) {
+        if (sessionHistory.size >= HISTORY_CAPACITY) sessionHistory.removeFirst()
+        sessionHistory.addLast(userSnippet to modelSnippet)
+    }
+
+    /**
+     * Builds a full Gemma chat-format prompt:
+     *   [system anchor turn] → [history turns] → [current turn, model open]
+     */
+    private fun buildConversation(currentUserPrompt: String) = buildString {
+        append("<start_of_turn>user\n")
+        append(SYSTEM_CONTEXT)
+        append("<end_of_turn>\n")
+        append("<start_of_turn>model\n")
+        append("Understood. I am Hawkeye — ready to help with calculations, strategy, and on-screen actions.")
+        append("<end_of_turn>\n")
+
+        for ((user, model) in sessionHistory) {
+            append("<start_of_turn>user\n$user<end_of_turn>\n")
+            append("<start_of_turn>model\n$model<end_of_turn>\n")
+        }
+
+        append("<start_of_turn>user\n$currentUserPrompt<end_of_turn>\n")
+        append("<start_of_turn>model\n")
     }
 
     // ── Prompts ───────────────────────────────────────────────────────────────
 
     private fun buildCodePrompt(command: String, gameState: ScreenAnalyzer.GameState) = """
-        You are a Python code generator for a gaming companion app.
-        Available: math, numpy (as np), basic builtins. No file I/O or network.
-
         Game context:
         - Scene: ${gameState.scene}
         - Visible text: ${gameState.allText.take(200)}
@@ -94,16 +146,19 @@ class GemmaEngine(private val context: Context) {
         Player request: "$command"
 
         Output ONLY a Python code block between triple backticks.
-        Use print() to output the final result.
+        Use print() for results. To trigger a screen action, print a directive line:
+          tap <normX> <normY>              — tap at normalized coords (0.0–1.0)
+          swipe <x1> <y1> <x2> <y2>       — swipe gesture
+
         Example:
         ```python
         damage = 150 * 1.25
         print(f"Expected damage: {damage:.1f}")
+        print("tap 0.5 0.85")
         ```
     """.trimIndent()
 
     private fun buildSuggestionPrompt(command: String, gameState: ScreenAnalyzer.GameState) = """
-        You are Hawkeye, a concise on-device gaming companion.
         Scene: ${gameState.scene}.
         Visible text: ${gameState.allText.take(200)}
         Player says: "$command"
@@ -118,7 +173,6 @@ class GemmaEngine(private val context: Context) {
         return if (match != null) {
             CodeResult.Success(match.groupValues[1].trim())
         } else {
-            // Gemma returned code without fences — use as-is if it looks like code
             val trimmed = raw.trim()
             if (trimmed.contains("print(") || trimmed.contains("=")) {
                 CodeResult.Success(trimmed)
@@ -135,7 +189,22 @@ class GemmaEngine(private val context: Context) {
 
     companion object {
         private const val TAG = "GemmaEngine"
-        private const val MODEL_FILE = "gemma4.bin"
-        private const val MAX_TOKENS = 256  // code blocks are short
+        const val MODEL_FILE = "gemma3n-e2b.bin"
+        private const val MAX_TOKENS = 512
+        private const val HISTORY_CAPACITY = 5
+        private const val HISTORY_SNIPPET_LEN = 300
+
+        private val SYSTEM_CONTEXT = """
+            You are Hawkeye, an on-device AI gaming companion running on Android.
+            Your job: help players with damage calculations, resource math, optimal
+            build decisions, and screen interactions (tap, swipe).
+
+            For calculations output Python in triple backticks — use print() for all results.
+            You may include action directives inside print() calls:
+              "tap <x> <y>"              — tap at normalized screen coords (0.0–1.0)
+              "swipe <x1> <y1> <x2> <y2>" — swipe gesture
+
+            Keep responses concise. No markdown outside code blocks.
+        """.trimIndent()
     }
 }

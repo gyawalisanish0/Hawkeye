@@ -38,7 +38,7 @@ class ModelManager(private val context: Context) {
                 _state.value = LoadState.Loading("Initializing intent classifier…")
                 _intentClassifier = IntentClassifier(context).also { it.initialize() }
 
-                _state.value = LoadState.Loading("Loading Gemma 4…")
+                _state.value = LoadState.Loading("Loading Gemma 3n E2B…")
                 _gemmaEngine = GemmaEngine(context).also { it.initialize() }
 
                 // AppFinderWorkflow needs ActionExecutor + SpeechOutput from CompanionService.

@@ -122,9 +122,22 @@ class CompanionService : Service() {
             }
 
             is GameContextProcessor.CompanionOutput.CodeResult -> {
-                // Speak the Python result — keep it short
-                val spoken = output.output.take(120)
-                speechOutput.speak(spoken)
+                // Execute any action directives Gemma embedded in the Python output
+                for (action in output.actions) {
+                    when (action) {
+                        is GameContextProcessor.ActionInstruction.Tap ->
+                            actionExecutor.tap(action.normX, action.normY)
+                        is GameContextProcessor.ActionInstruction.Swipe ->
+                            actionExecutor.swipe(action.normX1, action.normY1, action.normX2, action.normY2)
+                    }
+                }
+                // Speak non-directive lines only
+                val spoken = output.output.lines()
+                    .filter { !it.startsWith("tap ") && !it.startsWith("swipe ") }
+                    .joinToString(" ")
+                    .trim()
+                    .take(120)
+                if (spoken.isNotBlank()) speechOutput.speak(spoken)
                 Log.d(TAG, "Code output: ${output.output}")
             }
 
