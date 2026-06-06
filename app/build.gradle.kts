@@ -30,8 +30,26 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            // Populated by CI via environment variables.
+            // Locally: set these in ~/.gradle/gradle.properties or leave unset (APK won't be signed).
+            val ksPath  = System.getenv("KEYSTORE_PATH")
+            val ksPass  = System.getenv("KEYSTORE_PASSWORD")
+            val kAlias  = System.getenv("KEY_ALIAS")
+            val kPass   = System.getenv("KEY_PASSWORD")
+            if (ksPath != null && ksPass != null && kAlias != null && kPass != null) {
+                storeFile     = file(ksPath)
+                storePassword = ksPass
+                keyAlias      = kAlias
+                keyPassword   = kPass
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
