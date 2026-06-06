@@ -109,6 +109,8 @@ class CompanionService : Service() {
 
         when (val output = processor.process(command, gameState)) {
 
+            is GameContextProcessor.CompanionOutput.StopApp -> stopSelf()
+
             is GameContextProcessor.CompanionOutput.Handled -> { /* workflow handled TTS internally */ }
 
             is GameContextProcessor.CompanionOutput.DirectAction -> {

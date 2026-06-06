@@ -95,6 +95,9 @@ class GameContextProcessor(
             IntentClassifier.Intent.GO_HOME     -> CompanionOutput.DirectAction(ActionType.GO_HOME)
             IntentClassifier.Intent.OPEN_RECENTS -> CompanionOutput.DirectAction(ActionType.OPEN_RECENTS)
 
+            IntentClassifier.Intent.STOP_APP ->
+                CompanionOutput.StopApp
+
             IntentClassifier.Intent.NEEDS_CODE -> {
                 val codeResult = gemmaEngine.generateCode(command, gameState)
                 when (codeResult) {
@@ -172,6 +175,7 @@ class GameContextProcessor(
             val actions: List<ActionInstruction> = emptyList()
         ) : CompanionOutput()
 
+        object StopApp : CompanionOutput()
         data class StreamingSuggestion(val tokens: Flow<String>) : CompanionOutput()
         data class Error(val message: String) : CompanionOutput()
     }
