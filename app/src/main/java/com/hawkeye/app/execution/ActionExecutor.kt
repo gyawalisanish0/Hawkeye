@@ -4,12 +4,16 @@ import android.util.DisplayMetrics
 import android.util.Log
 import android.view.WindowManager
 import com.hawkeye.app.accessibility.HawkeyeAccessibilityService
+import com.hawkeye.app.execution.ActionEventBus.ActionEvent
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
 /**
- * Converts normalized [0.0, 1.0] coordinates into real screen pixels
- * and dispatches gestures via [HawkeyeAccessibilityService].
+ * Converts normalized [0.0, 1.0] coordinates to real pixels and
+ * dispatches gestures via HawkeyeAccessibilityService.
+ *
+ * Emits to ActionEventBus before each gesture so the canvas overlay
+ * can draw the tap/swipe path on screen simultaneously.
  */
 class ActionExecutor(private val windowManager: WindowManager) {
 
@@ -26,11 +30,9 @@ class ActionExecutor(private val windowManager: WindowManager) {
             Log.w(TAG, "Accessibility service not connected")
             return false
         }
-        val x = normX * screenW
-        val y = normY * screenH
-        Log.d(TAG, "Tap → ($x, $y)")
+        ActionEventBus.emit(ActionEvent.Tap(normX, normY))
         return suspendCancellableCoroutine { cont ->
-            svc.tap(x, y) { cont.resume(it) }
+            svc.tap(normX * screenW, normY * screenH) { cont.resume(it) }
         }
     }
 
@@ -43,6 +45,7 @@ class ActionExecutor(private val windowManager: WindowManager) {
             Log.w(TAG, "Accessibility service not connected")
             return false
         }
+        ActionEventBus.emit(ActionEvent.Swipe(normX1, normY1, normX2, normY2, durationMs))
         return suspendCancellableCoroutine { cont ->
             svc.swipe(
                 normX1 * screenW, normY1 * screenH,
@@ -57,6 +60,7 @@ class ActionExecutor(private val windowManager: WindowManager) {
             Log.w(TAG, "Accessibility service not connected")
             return false
         }
+        ActionEventBus.emit(ActionEvent.LongPress(normX, normY))
         return suspendCancellableCoroutine { cont ->
             svc.longPress(normX * screenW, normY * screenH) { cont.resume(it) }
         }

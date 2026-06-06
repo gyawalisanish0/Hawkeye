@@ -12,6 +12,7 @@ import com.hawkeye.app.ai.GameContextProcessor
 import com.hawkeye.app.ai.ScreenAnalyzer
 import com.hawkeye.app.capture.ScreenCaptureService
 import com.hawkeye.app.execution.ActionExecutor
+import com.hawkeye.app.overlay.OverlayService
 import com.hawkeye.app.tts.SpeechOutput
 import com.hawkeye.app.voice.VoiceCommandListener
 import kotlinx.coroutines.CoroutineScope
@@ -62,6 +63,11 @@ class CompanionService : Service() {
                 putExtra(ScreenCaptureService.EXTRA_DATA, data)
             })
         }
+
+        // Start full-screen canvas overlay for tap/swipe visualisation
+        startService(Intent(this, OverlayService::class.java).apply {
+            action = OverlayService.ACTION_SHOW
+        })
 
         startVoiceLoop()
         _isRunning = true
@@ -137,6 +143,9 @@ class CompanionService : Service() {
         speechOutput.release()
         startService(Intent(this, ScreenCaptureService::class.java).apply {
             action = ScreenCaptureService.ACTION_STOP
+        })
+        startService(Intent(this, OverlayService::class.java).apply {
+            action = OverlayService.ACTION_HIDE
         })
         Log.i(TAG, "Companion stopped")
     }
