@@ -77,10 +77,7 @@ android {
         jniLibs {
             pickFirsts += listOf(
                 "**/libc++_shared.so",
-                "**/libtflite.so",
-                "**/liblitert_lm.so",
-                "**/libLiteRt.so",          // litert 2.x and litertlm both ship this
-                "**/libLiteRtGpu.so"
+                "**/libLiteRt.so"
             )
         }
     }
@@ -116,13 +113,6 @@ dependencies {
     implementation(libs.androidx.material.icons)
     implementation(libs.androidx.savedstate.ktx)
     debugImplementation(libs.androidx.ui.tooling)
-
-    // On-device AI — LiteRT 2.x (custom NN + IntentClassifier)
-    // litert-gpu 1.4.2 transitively pulls litert-api 1.4.2 which duplicates classes in litert 2.x
-    implementation(libs.litert)
-    implementation(libs.litert.gpu) {
-        exclude(group = "com.google.ai.edge.litert", module = "litert-api")
-    }
 
     // On-device AI — LiteRT-LM (Gemma 4, invoked selectively)
     implementation(libs.litertlm.android)
