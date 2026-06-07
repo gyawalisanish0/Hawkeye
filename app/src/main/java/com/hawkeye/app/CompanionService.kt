@@ -1,4 +1,4 @@
-package com.hawkeye.app
+package sg.act.hawkeye
 
 import android.app.Notification
 import android.app.PendingIntent
@@ -8,14 +8,15 @@ import android.os.IBinder
 import android.util.Log
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
-import com.hawkeye.app.ai.GameContextProcessor
-import com.hawkeye.app.ai.ScreenAnalyzer
-import com.hawkeye.app.capture.ScreenCaptureService
-import com.hawkeye.app.execution.ActionExecutor
-import com.hawkeye.app.execution.AppFinderWorkflow
-import com.hawkeye.app.overlay.OverlayService
-import com.hawkeye.app.tts.SpeechOutput
-import com.hawkeye.app.voice.VoiceCommandListener
+import sg.act.hawkeye.ai.GameContextProcessor
+import sg.act.hawkeye.ai.GameContextProcessor.ActionType
+import sg.act.hawkeye.ai.ScreenAnalyzer
+import sg.act.hawkeye.capture.ScreenCaptureService
+import sg.act.hawkeye.execution.ActionExecutor
+import sg.act.hawkeye.execution.AppFinderWorkflow
+import sg.act.hawkeye.overlay.OverlayService
+import sg.act.hawkeye.tts.SpeechOutput
+import sg.act.hawkeye.voice.VoiceCommandListener
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -109,20 +110,21 @@ class CompanionService : Service() {
 
         when (val output = processor.process(command, gameState)) {
 
+            is GameContextProcessor.CompanionOutput.StopApp -> stopSelf()
+
             is GameContextProcessor.CompanionOutput.Handled -> { /* workflow handled TTS internally */ }
 
             is GameContextProcessor.CompanionOutput.DirectAction -> {
-                val T = GameContextProcessor.ActionType
                 when (output.type) {
-                    T.TAP        -> { val ok = actionExecutor.tap(output.normX, output.normY); if (!ok) speechOutput.speak("Tap failed") }
-                    T.LONG_PRESS -> { val ok = actionExecutor.longPress(output.normX, output.normY); if (!ok) speechOutput.speak("Long press failed") }
-                    T.SWIPE_LEFT  -> actionExecutor.swipe(0.75f, 0.5f,  0.25f, 0.5f)
-                    T.SWIPE_RIGHT -> actionExecutor.swipe(0.25f, 0.5f,  0.75f, 0.5f)
-                    T.SWIPE_UP    -> actionExecutor.swipe(0.5f,  0.75f, 0.5f,  0.25f)
-                    T.SWIPE_DOWN  -> actionExecutor.swipe(0.5f,  0.25f, 0.5f,  0.75f)
-                    T.GO_BACK    -> actionExecutor.goBack()
-                    T.GO_HOME    -> actionExecutor.goHome()
-                    T.OPEN_RECENTS -> actionExecutor.openRecents()
+                    ActionType.TAP          -> { val ok = actionExecutor.tap(output.normX, output.normY); if (!ok) speechOutput.speak("Tap failed") }
+                    ActionType.LONG_PRESS   -> { val ok = actionExecutor.longPress(output.normX, output.normY); if (!ok) speechOutput.speak("Long press failed") }
+                    ActionType.SWIPE_LEFT   -> actionExecutor.swipe(0.75f, 0.5f,  0.25f, 0.5f)
+                    ActionType.SWIPE_RIGHT  -> actionExecutor.swipe(0.25f, 0.5f,  0.75f, 0.5f)
+                    ActionType.SWIPE_UP     -> actionExecutor.swipe(0.5f,  0.75f, 0.5f,  0.25f)
+                    ActionType.SWIPE_DOWN   -> actionExecutor.swipe(0.5f,  0.25f, 0.5f,  0.75f)
+                    ActionType.GO_BACK      -> actionExecutor.goBack()
+                    ActionType.GO_HOME      -> actionExecutor.goHome()
+                    ActionType.OPEN_RECENTS -> actionExecutor.openRecents()
                 }
             }
 

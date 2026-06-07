@@ -1,4 +1,4 @@
-package com.hawkeye.app.voice
+package sg.act.hawkeye.voice
 
 import android.content.Context
 import android.content.Intent

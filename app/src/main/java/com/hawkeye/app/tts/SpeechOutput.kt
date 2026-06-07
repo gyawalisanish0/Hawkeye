@@ -1,4 +1,4 @@
-package com.hawkeye.app.tts
+package sg.act.hawkeye.tts
 
 import android.content.Context
 import android.speech.tts.TextToSpeech

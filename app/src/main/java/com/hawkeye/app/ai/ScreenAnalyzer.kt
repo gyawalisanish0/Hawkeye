@@ -1,14 +1,14 @@
-package com.hawkeye.app.ai
+package sg.act.hawkeye.ai
 
 import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
-import com.hawkeye.app.vision.ColorAnalyzer
-import com.hawkeye.app.vision.ColorRegion
-import com.hawkeye.app.vision.GameTextRecognizer
-import com.hawkeye.app.vision.TextBlock
-import com.hawkeye.app.vision.UIElement
-import com.hawkeye.app.vision.UIElementFinder
+import sg.act.hawkeye.vision.ColorAnalyzer
+import sg.act.hawkeye.vision.ColorRegion
+import sg.act.hawkeye.vision.GameTextRecognizer
+import sg.act.hawkeye.vision.TextBlock
+import sg.act.hawkeye.vision.UIElement
+import sg.act.hawkeye.vision.UIElementFinder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
@@ -76,18 +76,18 @@ class ScreenAnalyzer(private val context: Context) {
      */
     private fun inferScene(texts: List<TextBlock>, ui: List<UIElement>): String {
         val allText = texts.joinToString(" ") { it.text }.uppercase()
-        val hasHPBar = ui.any { it.type == com.hawkeye.app.vision.UIElementType.HP_BAR }
+        val hasHPBar = ui.any { it.type == sg.act.hawkeye.vision.UIElementType.HP_BAR }
 
         return when {
             "GAME OVER" in allText || "DEFEAT" in allText -> "game_over"
             "VICTORY" in allText || "CLEAR" in allText    -> "stage_clear"
             "LOADING" in allText                           -> "loading"
-            hasHPBar && ui.any { it.type == com.hawkeye.app.vision.UIElementType.SKILL_ICON }
+            hasHPBar && ui.any { it.type == sg.act.hawkeye.vision.UIElementType.SKILL_ICON }
                                                            -> "combat"
             "INVENTORY" in allText || "ITEMS" in allText  -> "inventory"
             "SHOP" in allText || "BUY" in allText         -> "shop"
             "MAP" in allText || "STAGE" in allText        -> "map"
-            ui.any { it.type == com.hawkeye.app.vision.UIElementType.DIALOG }
+            ui.any { it.type == sg.act.hawkeye.vision.UIElementType.DIALOG }
                                                            -> "cutscene"
             else                                           -> "in_game"
         }

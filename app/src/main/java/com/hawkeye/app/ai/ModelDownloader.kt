@@ -1,4 +1,4 @@
-package com.hawkeye.app.ai
+package sg.act.hawkeye.ai
 
 import android.util.Log
 import kotlinx.coroutines.Dispatchers

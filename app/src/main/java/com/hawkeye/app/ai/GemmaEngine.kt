@@ -1,140 +1,91 @@
-package com.hawkeye.app.ai
+package sg.act.hawkeye.ai
 
 import android.content.Context
 import android.util.Log
-import com.google.ai.edge.litertlm.LlmInference
-import com.google.ai.edge.litertlm.LlmInferenceOptions
+import com.google.ai.edge.litertlm.Backend
+import com.google.ai.edge.litertlm.Content
+import com.google.ai.edge.litertlm.Contents
+import com.google.ai.edge.litertlm.ConversationConfig
+import com.google.ai.edge.litertlm.Engine
+import com.google.ai.edge.litertlm.EngineConfig
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * On-device Gemma 3n E2B via LiteRT-LM.
+ * On-device Gemma via LiteRT-LM 0.13.x.
  *
- * Gemma 3n uses the MatFormer / Per-Layer Embedding architecture — effective 2B
- * footprint with near-7B quality. Runs at 30-50 tok/s on Adreno GPU via OpenCL.
- * Place the INT4 model at: getExternalFilesDir(null)/gemma3n-e2b.bin
- *
- * Maintains a rolling session history (last [HISTORY_CAPACITY] exchanges) so
- * Gemma remembers recent commands and their results — critical for multi-step
- * calculations and context-aware action planning.
+ * Uses the Engine + Conversation API (replaced LlmInference in 0.13).
+ * Conversation state is maintained by the [Engine.createConversation] object,
+ * so explicit history management is no longer needed.
  *
  * Two generation modes:
  *  - [generateCode]       → Python for PythonExecutor; may embed tap/swipe directives
- *  - [generateSuggestion] → concise natural-language spoken tip (streaming)
+ *  - [generateSuggestion] → concise natural-language streaming tip
  */
 class GemmaEngine(private val context: Context) {
 
-    private var llm: LlmInference? = null
-
-    // Rolling history of (user-prompt-snippet, model-response-snippet)
-    private val sessionHistory = ArrayDeque<Pair<String, String>>(HISTORY_CAPACITY)
+    private var engine: Engine? = null
+    private var conversation: com.google.ai.edge.litertlm.Conversation? = null
 
     suspend fun initialize() = withContext(Dispatchers.IO) {
         val modelPath = File(context.getExternalFilesDir(null), MODEL_FILE).absolutePath
-        val options = LlmInferenceOptions.builder()
-            .setModelPath(modelPath)
-            .setMaxTokens(MAX_TOKENS)
-            .setPreferredBackend(LlmInferenceOptions.Backend.GPU)
-            .build()
-        llm = LlmInference.createFromOptions(context, options)
+        val config = EngineConfig(
+            modelPath = modelPath,
+            backend = Backend.GPU(),
+            maxNumTokens = MAX_TOKENS
+        )
+        engine = Engine(config).also { e ->
+            e.initialize()
+            conversation = e.createConversation(
+                ConversationConfig(systemInstruction = Contents.of(SYSTEM_CONTEXT))
+            )
+        }
         Log.i(TAG, "GemmaEngine ready — model: $modelPath")
     }
 
-    fun clearHistory() = sessionHistory.clear()
+    fun clearHistory() {
+        val e = engine ?: return
+        conversation?.close()
+        conversation = e.createConversation(
+            ConversationConfig(systemInstruction = Contents.of(SYSTEM_CONTEXT))
+        )
+    }
 
-    // ── Code generation ───────────────────────────────────────────────────────
-
-    /**
-     * Generates Python code for a calculation / logic task.
-     * The code is executed by [com.hawkeye.app.execution.PythonExecutor].
-     * Output lines matching "tap X Y" or "swipe X1 Y1 X2 Y2" are action directives.
-     */
     suspend fun generateCode(command: String, gameState: ScreenAnalyzer.GameState): CodeResult =
         withContext(Dispatchers.Default) {
-            val inference = llm ?: return@withContext CodeResult.Error("Not initialized")
-            val userPrompt = buildCodePrompt(command, gameState)
-            val fullPrompt = buildConversation(userPrompt)
+            val conv = conversation ?: return@withContext CodeResult.Error("Not initialized")
+            val prompt = buildCodePrompt(command, gameState)
             try {
-                val raw = inference.generateResponse(fullPrompt)
-                val result = extractCode(raw)
-                if (result is CodeResult.Success) {
-                    addHistory(userPrompt.take(HISTORY_SNIPPET_LEN), raw.take(HISTORY_SNIPPET_LEN))
-                }
-                result
+                val response = conv.sendMessage(prompt)
+                val raw = response.contents.contents
+                    .filterIsInstance<Content.Text>()
+                    .joinToString("") { it.text }
+                extractCode(raw)
             } catch (e: Exception) {
                 Log.e(TAG, "Code generation failed", e)
                 CodeResult.Error(e.message ?: "Generation failed")
             }
         }
 
-    // ── Suggestion generation ─────────────────────────────────────────────────
-
-    /**
-     * Streaming natural-language suggestion. Collect tokens as they arrive.
-     * History is updated once streaming completes.
-     */
-    fun generateSuggestion(command: String, gameState: ScreenAnalyzer.GameState): Flow<String> =
-        callbackFlow {
-            val inference = llm ?: run {
-                close(IllegalStateException("Not initialized"))
-                return@callbackFlow
-            }
-            val userPrompt = buildSuggestionPrompt(command, gameState)
-            val fullPrompt = buildConversation(userPrompt)
-            val accumulated = StringBuilder()
-            inference.generateResponseAsync(fullPrompt) { partial, done ->
-                accumulated.append(partial)
-                trySend(partial)
-                if (done) {
-                    addHistory(
-                        userPrompt.take(HISTORY_SNIPPET_LEN),
-                        accumulated.toString().take(HISTORY_SNIPPET_LEN)
-                    )
-                    close()
-                }
-            }
-            awaitClose {}
+    fun generateSuggestion(command: String, gameState: ScreenAnalyzer.GameState): Flow<String> {
+        val conv = conversation ?: error("GemmaEngine not initialized")
+        val prompt = buildSuggestionPrompt(command, gameState)
+        return conv.sendMessageAsync(prompt).map { msg ->
+            msg.contents.contents
+                .filterIsInstance<Content.Text>()
+                .joinToString("") { it.text }
         }
+    }
 
     fun release() {
-        llm?.close()
-        llm = null
-        sessionHistory.clear()
+        conversation?.close()
+        conversation = null
+        engine?.close()
+        engine = null
     }
-
-    // ── Session management ────────────────────────────────────────────────────
-
-    private fun addHistory(userSnippet: String, modelSnippet: String) {
-        if (sessionHistory.size >= HISTORY_CAPACITY) sessionHistory.removeFirst()
-        sessionHistory.addLast(userSnippet to modelSnippet)
-    }
-
-    /**
-     * Builds a full Gemma chat-format prompt:
-     *   [system anchor turn] → [history turns] → [current turn, model open]
-     */
-    private fun buildConversation(currentUserPrompt: String) = buildString {
-        append("<start_of_turn>user\n")
-        append(SYSTEM_CONTEXT)
-        append("<end_of_turn>\n")
-        append("<start_of_turn>model\n")
-        append("Understood. I am Hawkeye — ready to help with calculations, strategy, and on-screen actions.")
-        append("<end_of_turn>\n")
-
-        for ((user, model) in sessionHistory) {
-            append("<start_of_turn>user\n$user<end_of_turn>\n")
-            append("<start_of_turn>model\n$model<end_of_turn>\n")
-        }
-
-        append("<start_of_turn>user\n$currentUserPrompt<end_of_turn>\n")
-        append("<start_of_turn>model\n")
-    }
-
-    // ── Prompts ───────────────────────────────────────────────────────────────
 
     private fun buildCodePrompt(command: String, gameState: ScreenAnalyzer.GameState) = """
         Game context:
@@ -165,8 +116,6 @@ class GemmaEngine(private val context: Context) {
         Reply in 1–2 short sentences. No markdown. Be direct and helpful.
     """.trimIndent()
 
-    // ── Code extraction ───────────────────────────────────────────────────────
-
     private fun extractCode(raw: String): CodeResult {
         val fence = Regex("```(?:python)?\\n([\\s\\S]*?)```")
         val match = fence.find(raw)
@@ -191,8 +140,6 @@ class GemmaEngine(private val context: Context) {
         private const val TAG = "GemmaEngine"
         const val MODEL_FILE = "gemma4-e2b.litertlm"
         private const val MAX_TOKENS = 512
-        private const val HISTORY_CAPACITY = 5
-        private const val HISTORY_SNIPPET_LEN = 300
 
         private val SYSTEM_CONTEXT = """
             You are Hawkeye, an on-device AI gaming companion running on Android.

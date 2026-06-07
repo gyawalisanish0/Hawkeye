@@ -1,4 +1,4 @@
-package com.hawkeye.app.ai
+package sg.act.hawkeye.ai
 
 import android.content.Context
 import android.util.Log
@@ -16,6 +16,7 @@ import android.util.Log
  *   TAP_CENTER       "tap", "click" (verb only — no target text)
  *   SWIPE_LEFT/RIGHT/UP/DOWN  direction word present
  *   NEEDS_CODE       calculation words
+ *   STOP_APP         "stop", "shut down", "quit", "exit"
  *   NEEDS_GEMMA      everything else
  */
 class IntentClassifier(private val context: Context) {
@@ -60,6 +61,9 @@ class IntentClassifier(private val context: Context) {
 
             // Generic swipe without direction → default down
             SWIPE_BASE_WORDS.any { lower.contains(it) }    -> Intent.SWIPE_DOWN
+
+            STOP_WORDS.any { lower == it
+                    || lower.startsWith("$it ") }          -> Intent.STOP_APP
 
             CODE_WORDS.any { lower.contains(it) }           -> Intent.NEEDS_CODE
 
@@ -111,6 +115,7 @@ class IntentClassifier(private val context: Context) {
         GO_BACK,
         GO_HOME,
         OPEN_RECENTS,
+        STOP_APP,
         NEEDS_CODE,
         NEEDS_GEMMA;
 
@@ -174,6 +179,10 @@ class IntentClassifier(private val context: Context) {
         private val SWIPE_DOWN_WORDS = listOf(
             "swipe down", "slide down", "scroll down",
             "flick down", "drag down", "go down", "move down", "pull down"
+        )
+
+        private val STOP_WORDS = listOf(
+            "stop", "shut down", "shutdown", "quit", "exit", "turn off", "disable"
         )
 
         private val CODE_WORDS = listOf(

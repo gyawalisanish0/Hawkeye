@@ -1,4 +1,4 @@
-package com.hawkeye.app.ui.theme
+package sg.act.hawkeye.ui.theme
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme

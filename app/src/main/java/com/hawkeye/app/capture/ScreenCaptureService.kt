@@ -1,4 +1,4 @@
-package com.hawkeye.app.capture
+package sg.act.hawkeye.capture
 
 import android.app.Notification
 import android.app.PendingIntent
@@ -10,8 +10,8 @@ import android.media.projection.MediaProjectionManager
 import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
-import com.hawkeye.app.HawkeyeApplication
-import com.hawkeye.app.MainActivity
+import sg.act.hawkeye.HawkeyeApplication
+import sg.act.hawkeye.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -45,7 +45,7 @@ class ScreenCaptureService : Service() {
     private fun startCapture(resultCode: Int, data: Intent) {
         startForeground(NOTIFICATION_ID, buildNotification())
         val mpm = getSystemService(MediaProjectionManager::class.java)
-        mediaProjection = mpm.getMediaProjection(resultCode, data).also { mp ->
+        mediaProjection = mpm.getMediaProjection(resultCode, data)?.also { mp ->
             mp.registerCallback(object : MediaProjection.Callback() {
                 override fun onStop() = stopCapture()
             }, null)

@@ -1,20 +1,19 @@
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.chaquopy)
 }
 
 android {
-    namespace = "com.hawkeye.app"
+    namespace = "sg.act.hawkeye"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.hawkeye.app"
+        applicationId = "sg.act.hawkeye"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 10
+        versionName = "0.0.10-alpha"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -22,16 +21,28 @@ android {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
 
-        python {
-            buildPython("python3")
-            pip {
-                install("numpy")   // game stat calculations
+    }
+
+    signingConfigs {
+        create("release") {
+            // Populated by CI via environment variables.
+            // Locally: set these in ~/.gradle/gradle.properties or leave unset (APK won't be signed).
+            val ksPath  = System.getenv("KEYSTORE_PATH")
+            val ksPass  = System.getenv("KEYSTORE_PASSWORD")
+            val kAlias  = System.getenv("KEY_ALIAS")
+            val kPass   = System.getenv("KEY_PASSWORD")
+            if (ksPath != null && ksPass != null && kAlias != null && kPass != null) {
+                storeFile     = file(ksPath)
+                storePassword = ksPass
+                keyAlias      = kAlias
+                keyPassword   = kPass
             }
         }
     }
 
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -48,8 +59,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
+    kotlin {
+        compilerOptions {
+            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        }
     }
 
     buildFeatures {
@@ -62,12 +75,28 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
         jniLibs {
-            pickFirsts += listOf("**/libc++_shared.so", "**/libtflite.so", "**/liblitert_lm.so")
+            pickFirsts += listOf(
+                "**/libc++_shared.so",
+                "**/libtflite.so",
+                "**/liblitert_lm.so",
+                "**/libLiteRt.so",          // litert 2.x and litertlm both ship this
+                "**/libLiteRtGpu.so"
+            )
         }
     }
 
     androidResources {
         noCompress += listOf("tflite", "bin", "task", "litertlm")
+    }
+}
+
+chaquopy {
+    defaultConfig {
+        version = "3.11"          // pin embedded Python; buildPython must match
+        buildPython("python3")    // resolves to python3.11 on the build machine
+        pip {
+            install("numpy")
+        }
     }
 }
 
@@ -89,8 +118,11 @@ dependencies {
     debugImplementation(libs.androidx.ui.tooling)
 
     // On-device AI — LiteRT 2.x (custom NN + IntentClassifier)
+    // litert-gpu 1.4.2 transitively pulls litert-api 1.4.2 which duplicates classes in litert 2.x
     implementation(libs.litert)
-    implementation(libs.litert.gpu)
+    implementation(libs.litert.gpu) {
+        exclude(group = "com.google.ai.edge.litert", module = "litert-api")
+    }
 
     // On-device AI — LiteRT-LM (Gemma 4, invoked selectively)
     implementation(libs.litertlm.android)
@@ -101,5 +133,5 @@ dependencies {
     // ML Kit — on-device OCR (text recognition, no training needed)
     implementation(libs.mlkit.text.recognition)
     // ML Kit — on-device object detection (UI elements, no training needed)
-    implementation(libs.mlkit.object.detection)
+    implementation(libs.mlkit.od)
 }
