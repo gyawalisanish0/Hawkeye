@@ -133,6 +133,6 @@ class ModelManager(private val context: Context) {
          * Hosted by the litert-community org on HuggingFace.
          */
         private const val MODEL_DOWNLOAD_URL =
-            "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/model.litertlm"
+            "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm"
     }
 }

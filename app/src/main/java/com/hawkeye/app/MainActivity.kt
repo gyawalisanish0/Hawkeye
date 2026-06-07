@@ -303,7 +303,23 @@ private fun SetupScreen(
                             LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp))
                         }
                         is ModelManager.LoadState.Error -> {
-                            RequirementRow(Icons.Default.ErrorOutline, "Model Error", modelState.message, StatusColor.ERROR)
+                            Row {
+                                Icon(
+                                    Icons.Default.ErrorOutline, null,
+                                    tint = Color(0xFFE53935),
+                                    modifier = Modifier.size(18.dp).padding(top = 2.dp)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column {
+                                    Text("Model Error", style = MaterialTheme.typography.bodyMedium, color = Color(0xFFCCCCCC))
+                                    Text(
+                                        modelState.message,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFFE53935),
+                                        modifier = Modifier.padding(top = 2.dp)
+                                    )
+                                }
+                            }
                         }
                         else -> RequirementRow(Icons.Default.HourglassEmpty, "Models", "Idle", StatusColor.PENDING)
                     }
