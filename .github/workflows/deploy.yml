@@ -1,8 +1,8 @@
 # Hawkeye — Build & Release APK
 #
 # Tested toolchain (validated via local build run):
-#   AGP 8.7.3 · Gradle 8.11.1 · Kotlin 2.4.0 · JDK 17 · Python 3.12
-#   Chaquopy 17.0.0 · Compose BOM 2026.05.00
+#   AGP 9.2.0 · Gradle 9.4.1 · Kotlin 2.4.0 · JDK 17 · Python 3.12
+#   Chaquopy 17.0.0 · Compose BOM 2026.05.00 · compileSdk/targetSdk 36
 #
 # Triggers:
 #   push to main     → signed APK uploaded as workflow artifact (30-day retention)
@@ -50,7 +50,7 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: wrapper      # honour gradle-wrapper.properties (8.11.1)
+          gradle-version: wrapper      # honour gradle-wrapper.properties (9.4.1)
           cache-read-only: false
 
       # ── Python 3.12 ──────────────────────────────────────────────────────────
@@ -63,10 +63,19 @@ jobs:
 
       # ── Accept Android SDK licenses ──────────────────────────────────────────
       # ubuntu-latest has the Android SDK pre-installed ($ANDROID_HOME is set).
-      # AGP 8.7.3 requires build-tools 34.x; accept any pending licenses up front
-      # so the build doesn't hang waiting for interactive input.
+      # Accept any pending licenses up front so the build doesn't hang waiting
+      # for interactive input.
       - name: Accept Android SDK licenses
         run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+
+      # ── Install matching SDK platform + build-tools ──────────────────────────
+      # compileSdk/targetSdk = 36 (app/build.gradle.kts) with AGP 9.2.0; the
+      # pre-installed SDK on ubuntu-latest may not have platform 36 / matching
+      # build-tools yet, so install them explicitly.
+      - name: Install Android SDK platform 36
+        run: |
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager \
+            "platforms;android-36" "build-tools;36.0.0"
 
       # ── gradlew permissions ──────────────────────────────────────────────────
       - name: Make gradlew executable
@@ -125,9 +134,10 @@ jobs:
           echo "| Version | \`${{ steps.apk.outputs.version }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| Version code | \`${{ steps.apk.outputs.version_code }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| Pre-release | \`${{ steps.apk.outputs.prerelease }}\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| AGP | 8.7.3 |" >> $GITHUB_STEP_SUMMARY
-          echo "| Gradle | 8.11.1 |" >> $GITHUB_STEP_SUMMARY
+          echo "| AGP | 9.2.0 |" >> $GITHUB_STEP_SUMMARY
+          echo "| Gradle | 9.4.1 |" >> $GITHUB_STEP_SUMMARY
           echo "| Kotlin | 2.4.0 |" >> $GITHUB_STEP_SUMMARY
+          echo "| compileSdk / targetSdk | 36 |" >> $GITHUB_STEP_SUMMARY
           echo "| JDK | 17 (Temurin) |" >> $GITHUB_STEP_SUMMARY
           echo "| Python | 3.12 (Chaquopy 17.0.0) |" >> $GITHUB_STEP_SUMMARY
           echo "| Ref | \`${{ github.ref }}\` |" >> $GITHUB_STEP_SUMMARY
