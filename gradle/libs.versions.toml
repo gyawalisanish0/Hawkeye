@@ -7,8 +7,6 @@ activityCompose = "1.10.1"
 savedstate = "1.3.0"
 composeBom = "2026.05.00"
 coroutines = "1.11.0"
-litert = "2.1.0"
-litert-gpu = "1.4.2"          # GPU delegate lags core; 2.x GPU not yet published
 litertlm = "0.13.1"           # pinned; was "latest.release" which can break builds
 mediapipeTasksVision = "0.10.35"
 mlkitTextRecognition = "16.0.1"
@@ -29,9 +27,6 @@ androidx-material3 = { group = "androidx.compose.material3", name = "material3" 
 androidx-material-icons = { group = "androidx.compose.material", name = "material-icons-extended" }
 androidx-savedstate-ktx = { group = "androidx.savedstate", name = "savedstate-ktx", version.ref = "savedstate" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
-# Custom NN inference via LiteRT
-litert = { group = "com.google.ai.edge.litert", name = "litert", version.ref = "litert" }
-litert-gpu = { group = "com.google.ai.edge.litert", name = "litert-gpu", version.ref = "litert-gpu" }
 # Gemma 4 on-device inference via LiteRT-LM (purpose-built for Gemma, ~52 tok/s GPU on Android)
 litertlm-android = { group = "com.google.ai.edge.litertlm", name = "litertlm-android", version.ref = "litertlm" }
 # MediaPipe Vision for screen understanding (object detection, image segmentation)
