@@ -1,7 +1,7 @@
 # Hawkeye — Build & Release APK
 #
 # Tested toolchain (validated via local build run):
-#   AGP 9.2.0 · Gradle 9.4.1 · Kotlin 2.4.0 · JDK 17 · Python 3.12
+#   AGP 9.2.0 · Gradle 9.4.1 · Kotlin 2.4.0 · JDK 17 · Python 3.11
 #   Chaquopy 17.0.0 · Compose BOM 2026.05.00 · compileSdk/targetSdk 36
 #
 # Triggers:
@@ -53,13 +53,16 @@ jobs:
           gradle-version: wrapper      # honour gradle-wrapper.properties (9.4.1)
           cache-read-only: false
 
-      # ── Python 3.12 ──────────────────────────────────────────────────────────
-      # Chaquopy embeds CPython in the APK at build time; python3 must be on PATH.
-      # Pinned to 3.12 — newer minor versions will be auto-selected within 3.12.x.
-      - name: Set up Python 3.12
+      # ── Python 3.11 ──────────────────────────────────────────────────────────
+      # Chaquopy embeds CPython in the APK at build time; `buildPython("python3")`
+      # in app/build.gradle.kts must resolve to the same minor version as
+      # `chaquopy.defaultConfig.version` (pinned to "3.11") or the build fails
+      # with "[python3] is not a valid Python 3.11 command". Pinned to 3.11 —
+      # newer patch versions will be auto-selected within 3.11.x.
+      - name: Set up Python 3.11
         uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: '3.11'
 
       # ── Accept Android SDK licenses ──────────────────────────────────────────
       # ubuntu-latest has the Android SDK pre-installed ($ANDROID_HOME is set).
@@ -139,7 +142,7 @@ jobs:
           echo "| Kotlin | 2.4.0 |" >> $GITHUB_STEP_SUMMARY
           echo "| compileSdk / targetSdk | 36 |" >> $GITHUB_STEP_SUMMARY
           echo "| JDK | 17 (Temurin) |" >> $GITHUB_STEP_SUMMARY
-          echo "| Python | 3.12 (Chaquopy 17.0.0) |" >> $GITHUB_STEP_SUMMARY
+          echo "| Python | 3.11 (Chaquopy 17.0.0) |" >> $GITHUB_STEP_SUMMARY
           echo "| Ref | \`${{ github.ref }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| Commit | \`${{ github.sha }}\` |" >> $GITHUB_STEP_SUMMARY
 
