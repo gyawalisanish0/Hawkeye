@@ -2,6 +2,7 @@ package sg.act.hawkeye.ai
 
 import android.content.Context
 import android.util.Log
+import sg.act.hawkeye.diagnostics.CrashLogger
 import sg.act.hawkeye.execution.PythonExecutor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -81,8 +82,10 @@ class ModelManager(private val context: Context) {
 
             _state.value = LoadState.Ready
             Log.i(TAG, "All models ready")
+            CrashLogger.logEvent(context, TAG, "All models ready")
         } catch (e: Exception) {
             Log.e(TAG, "Model loading failed", e)
+            CrashLogger.logError(context, TAG, e)
             _state.value = LoadState.Error(e.message ?: "Unknown error")
         }
     }

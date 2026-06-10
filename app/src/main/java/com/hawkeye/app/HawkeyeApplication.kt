@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
 import sg.act.hawkeye.ai.ModelManager
+import sg.act.hawkeye.diagnostics.CrashLogger
 
 class HawkeyeApplication : Application() {
 
@@ -13,6 +14,7 @@ class HawkeyeApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        CrashLogger.init(this)
         createNotificationChannels()
         modelManager = ModelManager(this)
     }

@@ -8,6 +8,7 @@ import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
+import sg.act.hawkeye.diagnostics.CrashLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -32,16 +33,19 @@ class GemmaEngine(private val context: Context) {
 
     suspend fun initialize() = withContext(Dispatchers.IO) {
         val modelPath = File(context.getExternalFilesDir(null), MODEL_FILE).absolutePath
+        var backendName = ""
         engine = try {
-            buildEngine(modelPath, Backend.GPU())
+            buildEngine(modelPath, Backend.GPU()).also { backendName = "GPU" }
         } catch (e: Exception) {
             // Some devices (notably MIUI/HyperOS with restricted GPU drivers) fail
             // GPU delegate init at the JNI layer. Fall back to CPU rather than
             // leaving the user permanently stuck in "Model Error".
             Log.w(TAG, "GPU backend init failed, retrying on CPU", e)
-            buildEngine(modelPath, Backend.CPU())
+            CrashLogger.logError(context, TAG, e)
+            buildEngine(modelPath, Backend.CPU()).also { backendName = "CPU (GPU fallback)" }
         }
-        Log.i(TAG, "GemmaEngine ready — model: $modelPath")
+        Log.i(TAG, "GemmaEngine ready — model: $modelPath, backend: $backendName")
+        CrashLogger.logEvent(context, TAG, "GemmaEngine initialized — backend=$backendName")
     }
 
     private fun buildEngine(modelPath: String, backend: Backend): Engine {

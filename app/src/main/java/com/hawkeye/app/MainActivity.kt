@@ -24,7 +24,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -43,8 +45,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import sg.act.hawkeye.ai.ModelManager
+import sg.act.hawkeye.diagnostics.CrashLogger
 import sg.act.hawkeye.ui.theme.HawkeyeTheme
 
 class MainActivity : ComponentActivity() {
@@ -86,7 +92,7 @@ class MainActivity : ComponentActivity() {
 
 // ── Navigation ────────────────────────────────────────────────────────────────
 
-private enum class Screen { MENU, SETUP, OPTIONS, CREDITS }
+private enum class Screen { MENU, SETUP, OPTIONS, CREDITS, DIAGNOSTICS }
 
 @Composable
 private fun HawkeyeApp(
@@ -131,10 +137,13 @@ private fun HawkeyeApp(
         Screen.OPTIONS -> OptionsScreen(
             viewModel = viewModel,
             uiState   = uiState,
-            onBack    = { screen = Screen.MENU }
+            onBack    = { screen = Screen.MENU },
+            onDiagnostics = { screen = Screen.DIAGNOSTICS }
         )
 
         Screen.CREDITS -> CreditsScreen(onBack = { screen = Screen.MENU })
+
+        Screen.DIAGNOSTICS -> DiagnosticsScreen(onBack = { screen = Screen.OPTIONS })
     }
 }
 
@@ -536,6 +545,7 @@ private fun OptionsScreen(
     viewModel: MainViewModel,
     uiState: MainViewModel.UiState,
     onBack: () -> Unit,
+    onDiagnostics: () -> Unit,
 ) {
     val context = LocalContext.current
     val modelState by viewModel.modelState.collectAsStateWithLifecycle()
@@ -618,6 +628,24 @@ private fun OptionsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFF888888)
                     )
+                }
+            }
+
+            item {
+                SectionCard("Diagnostics") {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.BugReport, null, tint = Color(0xFF888888), modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "Crash & event log (on-device only)",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                            color = Color(0xFFCCCCCC)
+                        )
+                        TextButton(onClick = onDiagnostics, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                            Text("View", style = MaterialTheme.typography.labelSmall, color = Color(0xFF4A90E2))
+                        }
+                    }
                 }
             }
 
@@ -736,6 +764,71 @@ private fun ActivityRow(entry: MainViewModel.ActivityEntry) {
                 )
             }
         }
+    }
+}
+
+// ── Diagnostics Screen ────────────────────────────────────────────────────────
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DiagnosticsScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    var logText by remember { mutableStateOf("Loading…") }
+
+    LaunchedEffect(Unit) {
+        logText = withContext(Dispatchers.IO) {
+            val file = CrashLogger.logFile(context)
+            if (file.exists() && file.length() > 0L) file.readText() else "No diagnostics recorded yet."
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("DIAGNOSTICS", fontFamily = FontFamily.Monospace, letterSpacing = 3.sp) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = {
+                        val file = CrashLogger.logFile(context)
+                        if (file.exists() && file.length() > 0L) {
+                            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_STREAM, uri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(Intent.createChooser(intent, "Share diagnostics log"))
+                        }
+                    }) {
+                        Icon(Icons.Default.Share, "Share log")
+                    }
+                    IconButton(onClick = {
+                        CrashLogger.clear(context)
+                        logText = "No diagnostics recorded yet."
+                    }) {
+                        Icon(Icons.Default.Delete, "Clear log")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF0A0A0F))
+            )
+        },
+        containerColor = Color(0xFF0A0A0F)
+    ) { padding ->
+        Text(
+            logText,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            fontFamily = FontFamily.Monospace,
+            fontSize = 11.sp,
+            color = Color(0xFFCCCCCC)
+        )
     }
 }
 
