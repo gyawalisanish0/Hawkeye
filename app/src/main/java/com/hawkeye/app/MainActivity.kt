@@ -303,14 +303,14 @@ private fun SetupScreen(
                             LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp))
                         }
                         is ModelManager.LoadState.Error -> {
-                            Row {
+                            Row(verticalAlignment = Alignment.Top) {
                                 Icon(
                                     Icons.Default.ErrorOutline, null,
                                     tint = Color(0xFFE53935),
                                     modifier = Modifier.size(18.dp).padding(top = 2.dp)
                                 )
                                 Spacer(Modifier.width(10.dp))
-                                Column {
+                                Column(Modifier.weight(1f)) {
                                     Text("Model Error", style = MaterialTheme.typography.bodyMedium, color = Color(0xFFCCCCCC))
                                     Text(
                                         modelState.message,
@@ -318,6 +318,15 @@ private fun SetupScreen(
                                         color = Color(0xFFE53935),
                                         modifier = Modifier.padding(top = 2.dp)
                                     )
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                OutlinedButton(
+                                    onClick = { viewModel.retryModelLoad() },
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    modifier = Modifier.height(32.dp),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE53935))
+                                ) {
+                                    Text("Retry", fontSize = 11.sp, color = Color(0xFFE53935))
                                 }
                             }
                         }

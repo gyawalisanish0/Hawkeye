@@ -32,18 +32,35 @@ class GemmaEngine(private val context: Context) {
 
     suspend fun initialize() = withContext(Dispatchers.IO) {
         val modelPath = File(context.getExternalFilesDir(null), MODEL_FILE).absolutePath
-        val config = EngineConfig(
-            modelPath = modelPath,
-            backend = Backend.GPU(),
-            maxNumTokens = MAX_TOKENS
-        )
-        engine = Engine(config).also { e ->
-            e.initialize()
-            conversation = e.createConversation(
-                ConversationConfig(systemInstruction = Contents.of(SYSTEM_CONTEXT))
-            )
+        engine = try {
+            buildEngine(modelPath, Backend.GPU())
+        } catch (e: Exception) {
+            // Some devices (notably MIUI/HyperOS with restricted GPU drivers) fail
+            // GPU delegate init at the JNI layer. Fall back to CPU rather than
+            // leaving the user permanently stuck in "Model Error".
+            Log.w(TAG, "GPU backend init failed, retrying on CPU", e)
+            buildEngine(modelPath, Backend.CPU())
         }
         Log.i(TAG, "GemmaEngine ready — model: $modelPath")
+    }
+
+    private fun buildEngine(modelPath: String, backend: Backend): Engine {
+        val config = EngineConfig(
+            modelPath = modelPath,
+            backend = backend,
+            maxNumTokens = MAX_TOKENS
+        )
+        val e = Engine(config)
+        try {
+            e.initialize()
+        } catch (ex: Exception) {
+            runCatching { e.close() }
+            throw ex
+        }
+        conversation = e.createConversation(
+            ConversationConfig(systemInstruction = Contents.of(SYSTEM_CONTEXT))
+        )
+        return e
     }
 
     fun clearHistory() {
