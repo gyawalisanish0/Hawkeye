@@ -55,11 +55,21 @@ class MediaProjectionCapture(
         val image = reader.acquireLatestImage() ?: return
         try {
             val plane = image.planes[0]
+            val pixelStride = plane.pixelStride
+            val rowStride = plane.rowStride
+            val rowPadding = rowStride - pixelStride * image.width
+
+            // ImageReader rows are often padded to a stride wider than width * pixelStride.
+            // Allocate the padded width, copy as-is, then crop to the real dimensions.
             val bitmap = Bitmap.createBitmap(
-                image.width, image.height, Bitmap.Config.ARGB_8888
+                image.width + rowPadding / pixelStride, image.height, Bitmap.Config.ARGB_8888
             )
             bitmap.copyPixelsFromBuffer(plane.buffer)
-            ScreenCaptureService._frameFlow.tryEmit(bitmap)
+            val cropped = if (rowPadding == 0) bitmap
+            else Bitmap.createBitmap(bitmap, 0, 0, image.width, image.height).also { bitmap.recycle() }
+            ScreenCaptureService._frameFlow.tryEmit(cropped)
+        } catch (e: Exception) {
+            Log.w(TAG, "Frame capture failed", e)
         } finally {
             image.close()
         }

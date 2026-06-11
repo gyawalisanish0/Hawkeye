@@ -12,6 +12,7 @@ import sg.act.hawkeye.ai.GameContextProcessor
 import sg.act.hawkeye.ai.GameContextProcessor.ActionType
 import sg.act.hawkeye.ai.ScreenAnalyzer
 import sg.act.hawkeye.capture.ScreenCaptureService
+import sg.act.hawkeye.diagnostics.CrashLogger
 import sg.act.hawkeye.execution.ActionExecutor
 import sg.act.hawkeye.execution.AppFinderWorkflow
 import sg.act.hawkeye.overlay.OverlayService
@@ -81,6 +82,7 @@ class CompanionService : Service() {
         _isRunning = true
         speechOutput.speak("Hawkeye active — say Hawkeye to give a command")
         Log.i(TAG, "Companion started")
+        CrashLogger.logEvent(this, TAG, "Companion started (hasProjection=${data != null && code != 0})")
         return START_NOT_STICKY
     }
 
@@ -89,13 +91,26 @@ class CompanionService : Service() {
             val listener = VoiceCommandListener(applicationContext)
             withContext(Dispatchers.Main) {
                 listener.commandFlow()
-                    .catch { e -> Log.e(TAG, "Voice error", e) }
+                    .catch { e ->
+                        Log.e(TAG, "Voice error", e)
+                        CrashLogger.logError(this@CompanionService, TAG, e)
+                    }
                     .collect { command -> scope.launch { handle(command) } }
             }
         }
     }
 
     private suspend fun handle(command: String) {
+        try {
+            handleInternal(command)
+        } catch (e: Exception) {
+            Log.e(TAG, "Command handling failed: \"$command\"", e)
+            CrashLogger.logError(this, TAG, e)
+            speechOutput.speak("Something went wrong")
+        }
+    }
+
+    private suspend fun handleInternal(command: String) {
         val app = application as HawkeyeApplication
         val processor = runCatching { app.modelManager.processor }.getOrNull() ?: run {
             speechOutput.speak("Models loading, please wait")
@@ -107,6 +122,7 @@ class CompanionService : Service() {
                         else ScreenAnalyzer.GameState("unknown", 0f)
 
         Log.i(TAG, "Command: \"$command\" | scene=${gameState.scene}")
+        CrashLogger.logEvent(this, TAG, "Command: \"$command\" | scene=${gameState.scene} | hasFrame=${latestFrame != null}")
 
         when (val output = processor.process(command, gameState)) {
 
@@ -152,13 +168,19 @@ class CompanionService : Service() {
                 // Collect full response then speak once (avoid choppy word-by-word TTS)
                 val buf = StringBuilder()
                 output.tokens
-                    .catch { e -> Log.e(TAG, "Stream error", e) }
+                    .catch { e ->
+                        Log.e(TAG, "Stream error", e)
+                        CrashLogger.logError(this@CompanionService, TAG, e)
+                    }
                     .collectLatest { buf.append(it) }
-                speechOutput.speak(buf.toString().take(200))
+                Log.d(TAG, "Suggestion: $buf")
+                if (buf.isNotBlank()) speechOutput.speak(buf.toString().take(200))
+                else speechOutput.speak("I don't have a response for that")
             }
 
             is GameContextProcessor.CompanionOutput.Error -> {
                 Log.e(TAG, "Error: ${output.message}")
+                CrashLogger.logEvent(this, TAG, "Command error: ${output.message}")
                 speechOutput.speak("Something went wrong")
             }
         }

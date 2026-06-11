@@ -11,6 +11,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Log
+import sg.act.hawkeye.diagnostics.CrashLogger
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -36,6 +37,7 @@ class VoiceCommandListener(private val context: Context) {
 
     fun commandFlow(): Flow<String> = callbackFlow {
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+            CrashLogger.logEvent(context, TAG, "Speech recognition not available on this device")
             close(IllegalStateException("Speech recognition not available on this device"))
             return@callbackFlow
         }
@@ -79,6 +81,7 @@ class VoiceCommandListener(private val context: Context) {
                 // Only trigger on standalone wake word in partials (not mid-sentence)
                 if (WAKE_WORDS.any { text == it }) {
                     Log.i(TAG, "Wake word spotted in partial: \"$text\"")
+                    CrashLogger.logEvent(context, TAG, "Wake word spotted: \"$text\"")
                     recognizer.stopListening()
                     activateListening()
                 }
@@ -111,7 +114,11 @@ class VoiceCommandListener(private val context: Context) {
                         val command = stripWakeWord(text)
                         if (command.isNotBlank()) {
                             Log.d(TAG, "Command: \"$command\"")
+                            CrashLogger.logEvent(context, TAG, "Voice command: \"$command\"")
                             trySend(command)
+                        } else {
+                            Log.i(TAG, "Active listen produced no command (raw=\"$text\")")
+                            CrashLogger.logEvent(context, TAG, "Active listen produced no command (raw=\"$text\")")
                         }
                         playTone(ToneGenerator.TONE_PROP_BEEP, 120)   // single beep = "done"
                         phase = Phase.PASSIVE
@@ -122,6 +129,11 @@ class VoiceCommandListener(private val context: Context) {
 
             override fun onError(error: Int) {
                 Log.w(TAG, "Recognition error (${phase.name}): ${errorMessage(error)}")
+                // NO_MATCH/SPEECH_TIMEOUT happen continuously during passive
+                // wake-word listening — only persist the actionable ones.
+                if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                    CrashLogger.logEvent(context, TAG, "Recognition error (${phase.name}): ${errorMessage(error)}")
+                }
                 phase = Phase.PASSIVE
                 if (error != SpeechRecognizer.ERROR_CLIENT) {
                     recognizer.startListening(passiveIntent())

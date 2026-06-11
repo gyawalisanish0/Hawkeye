@@ -12,6 +12,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import sg.act.hawkeye.HawkeyeApplication
 import sg.act.hawkeye.MainActivity
+import sg.act.hawkeye.diagnostics.CrashLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -44,16 +45,29 @@ class ScreenCaptureService : Service() {
 
     private fun startCapture(resultCode: Int, data: Intent) {
         startForeground(NOTIFICATION_ID, buildNotification())
-        val mpm = getSystemService(MediaProjectionManager::class.java)
-        mediaProjection = mpm.getMediaProjection(resultCode, data)?.also { mp ->
+        try {
+            val mpm = getSystemService(MediaProjectionManager::class.java)
+            val mp = mpm.getMediaProjection(resultCode, data)
+            if (mp == null) {
+                Log.e(TAG, "getMediaProjection returned null")
+                CrashLogger.logEvent(this, TAG, "getMediaProjection returned null")
+                stopCapture()
+                return
+            }
+            mediaProjection = mp
             mp.registerCallback(object : MediaProjection.Callback() {
                 override fun onStop() = stopCapture()
             }, null)
             projectionCapture = MediaProjectionCapture(mp, this@ScreenCaptureService).also {
                 it.start(scope)
             }
+            Log.i(TAG, "Screen capture started")
+            CrashLogger.logEvent(this, TAG, "Screen capture started")
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to start screen capture", e)
+            CrashLogger.logError(this, TAG, e)
+            stopCapture()
         }
-        Log.i(TAG, "Screen capture started")
     }
 
     private fun stopCapture() {
