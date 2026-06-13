@@ -150,6 +150,7 @@ class VoiceCommandListener(private val context: Context) {
 
         recognizer.startListening(passiveIntent())
         Log.i(TAG, "Voice listener started — waiting for wake word")
+        CrashLogger.logEvent(context, TAG, "Voice listener started — waiting for wake word")
 
         awaitClose {
             recognizer.stopListening()
