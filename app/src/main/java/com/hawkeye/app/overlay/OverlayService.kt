@@ -16,9 +16,11 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import sg.act.hawkeye.HawkeyeApplication
 import sg.act.hawkeye.MainActivity
+import sg.act.hawkeye.diagnostics.CrashLogger
 import sg.act.hawkeye.ui.theme.HawkeyeTheme
 
 /**
@@ -79,9 +81,15 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                     CanvasOverlay()
                 }
             }
-            overlayView = cv
         }
-        wm.addView(view, params)
+        try {
+            wm.addView(view, params)
+            overlayView = view
+            CrashLogger.logEvent(this, TAG, "Overlay shown")
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to add overlay view", e)
+            CrashLogger.logError(this, TAG, e)
+        }
     }
 
     private fun hideOverlay() {
@@ -114,6 +122,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     }
 
     companion object {
+        private const val TAG = "OverlayService"
         const val ACTION_SHOW = "hawkeye.overlay.SHOW"
         const val ACTION_HIDE = "hawkeye.overlay.HIDE"
         private const val NOTIFICATION_ID = 1002

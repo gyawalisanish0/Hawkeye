@@ -12,6 +12,9 @@ mediapipeTasksVision = "0.10.35"
 mlkitTextRecognition = "16.0.1"
 mlkitObjectDetection = "17.0.2"
 chaquopy = "17.0.0"
+googleServices = "4.4.2"
+firebaseCrashlyticsGradle = "3.0.3"
+firebaseBom = "33.8.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -34,9 +37,15 @@ mediapipe-tasks-vision = { group = "com.google.mediapipe", name = "tasks-vision"
 # ML Kit — bundled (offline, no Play Services needed)
 mlkit-text-recognition = { group = "com.google.mlkit", name = "text-recognition", version.ref = "mlkitTextRecognition" }
 mlkit-od = { group = "com.google.mlkit", name = "object-detection", version.ref = "mlkitObjectDetection" }
+# Firebase
+firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebaseBom" }
+firebase-crashlytics = { group = "com.google.firebase", name = "firebase-crashlytics-ktx" }
+firebase-analytics = { group = "com.google.firebase", name = "firebase-analytics-ktx" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 chaquopy = { id = "com.chaquo.python", version.ref = "chaquopy" }
+google-services = { id = "com.google.gms.google-services", version.ref = "googleServices" }
+firebase-crashlytics = { id = "com.google.firebase.crashlytics", version.ref = "firebaseCrashlyticsGradle" }

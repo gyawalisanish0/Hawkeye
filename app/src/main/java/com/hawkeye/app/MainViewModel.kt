@@ -26,6 +26,8 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
         modelManager.loadModels()
     }
 
+    fun retryModelLoad() = modelManager.loadModels()
+
     fun refreshPermissions() {
         _uiState.update {
             it.copy(

@@ -2,6 +2,7 @@ package sg.act.hawkeye.ai
 
 import android.content.Context
 import android.util.Log
+import sg.act.hawkeye.diagnostics.CrashLogger
 import sg.act.hawkeye.execution.PythonExecutor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -50,8 +51,14 @@ class ModelManager(private val context: Context) {
         try {
             PythonExecutor.init(context)
 
-            // Download model on first launch if not already present
+            // Download model on first launch if not already present.
+            // Also discard implausibly small files left over from earlier
+            // builds that could mistake a 404/error response for a real model.
             val modelFile = File(context.getExternalFilesDir(null), GemmaEngine.MODEL_FILE)
+            if (modelFile.exists() && modelFile.length() < MIN_MODEL_BYTES) {
+                Log.w(TAG, "Existing model file is too small (${modelFile.length()} bytes) — re-downloading")
+                modelFile.delete()
+            }
             if (!modelFile.exists() || modelFile.length() == 0L) {
                 downloadModel(modelFile)
             }
@@ -75,8 +82,10 @@ class ModelManager(private val context: Context) {
 
             _state.value = LoadState.Ready
             Log.i(TAG, "All models ready")
+            CrashLogger.logEvent(context, TAG, "All models ready")
         } catch (e: Exception) {
             Log.e(TAG, "Model loading failed", e)
+            CrashLogger.logError(context, TAG, e)
             _state.value = LoadState.Error(e.message ?: "Unknown error")
         }
     }
@@ -127,6 +136,9 @@ class ModelManager(private val context: Context) {
     companion object {
         private const val TAG = "ModelManager"
         private const val MB = 1_048_576L
+
+        /** Real model is ~2.4GB; anything far smaller is a corrupt/error download. */
+        private const val MIN_MODEL_BYTES = 1_000_000_000L
 
         /**
          * Public (Apache-2.0, no auth) Gemma 4 E2B model in LiteRT-LM format.

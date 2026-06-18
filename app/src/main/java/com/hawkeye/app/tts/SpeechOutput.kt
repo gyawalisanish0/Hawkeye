@@ -18,13 +18,24 @@ class SpeechOutput(context: Context) {
     private var tts: TextToSpeech? = null
     private var ready = false
 
+    // TextToSpeech init is async — calls made before the engine reports SUCCESS
+    // would otherwise be silently dropped (e.g. the "Hawkeye active" announcement
+    // right after the companion starts). Buffer them and flush once ready.
+    private val pending = mutableListOf<Pair<String, Int>>()
+
     init {
         tts = TextToSpeech(context) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 tts?.language = Locale.US
                 tts?.setSpeechRate(1.1f)
                 tts?.setPitch(1.0f)
-                ready = true
+                synchronized(pending) {
+                    ready = true
+                    pending.forEach { (text, mode) ->
+                        tts?.speak(text, mode, null, UUID.randomUUID().toString())
+                    }
+                    pending.clear()
+                }
                 Log.i(TAG, "TTS ready")
             } else {
                 Log.e(TAG, "TTS init failed: $status")
@@ -34,13 +45,17 @@ class SpeechOutput(context: Context) {
 
     /** Speak immediately, interrupting any current speech. */
     fun speak(text: String) {
-        if (!ready) return
+        synchronized(pending) {
+            if (!ready) { pending.add(text to TextToSpeech.QUEUE_FLUSH); return }
+        }
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
     }
 
     /** Queue speech after current utterance finishes. */
     fun queue(text: String) {
-        if (!ready) return
+        synchronized(pending) {
+            if (!ready) { pending.add(text to TextToSpeech.QUEUE_ADD); return }
+        }
         tts?.speak(text, TextToSpeech.QUEUE_ADD, null, UUID.randomUUID().toString())
     }
 

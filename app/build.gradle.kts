@@ -2,6 +2,8 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.chaquopy)
+    alias(libs.plugins.google.services)
+    alias(libs.plugins.firebase.crashlytics)
 }
 
 android {
@@ -124,4 +126,9 @@ dependencies {
     implementation(libs.mlkit.text.recognition)
     // ML Kit — on-device object detection (UI elements, no training needed)
     implementation(libs.mlkit.od)
+
+    // Firebase — crash reporting + breadcrumb logs
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.crashlytics)
+    implementation(libs.firebase.analytics)
 }
