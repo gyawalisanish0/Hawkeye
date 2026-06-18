@@ -14,6 +14,7 @@
 #   KEYSTORE_PASSWORD   keystore password
 #   KEY_ALIAS           signing key alias inside the keystore
 #   KEY_PASSWORD        key alias password (often same as KEYSTORE_PASSWORD)
+#   GOOGLE_SERVICES_JSON  full contents of app/google-services.json (paste the JSON)
 
 name: Build & Release APK
 
@@ -35,6 +36,14 @@ jobs:
       # ── Source ──────────────────────────────────────────────────────────────
       - name: Checkout
         uses: actions/checkout@v4
+
+      # ── Firebase credentials ─────────────────────────────────────────────────
+      # google-services.json is gitignored; write it from the repo secret so the
+      # google-services Gradle plugin can find it at app/google-services.json.
+      - name: Write google-services.json
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: echo "$GOOGLE_SERVICES_JSON" > app/google-services.json
 
       # ── Java 17 ─────────────────────────────────────────────────────────────
       # Must match compileOptions { JavaVersion.VERSION_17 } in app/build.gradle.kts
