@@ -155,13 +155,16 @@ jobs:
           echo "| Ref | \`${{ github.ref }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| Commit | \`${{ github.sha }}\` |" >> $GITHUB_STEP_SUMMARY
 
-      # ── Upload artifact (every run) ──────────────────────────────────────────
+      # ── Upload artifact (non-tag runs only) ─────────────────────────────────
+      # Skipped on tag pushes — the GitHub Release already stores the APK and
+      # Release assets don't count against the artifact storage quota.
       - name: Upload APK artifact
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         uses: actions/upload-artifact@v4
         with:
           name: Hawkeye-v${{ steps.apk.outputs.version }}-${{ github.run_number }}
           path: ${{ steps.apk.outputs.path }}
-          retention-days: 30
+          retention-days: 7
 
       # ── GitHub Release (version tags only) ───────────────────────────────────
       - name: Create GitHub Release
