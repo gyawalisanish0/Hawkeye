@@ -3,6 +3,7 @@ package sg.act.hawkeye.diagnostics
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
+import com.google.firebase.crashlytics.FirebaseCrashlytics
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
@@ -11,9 +12,13 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Local-only diagnostics log. Persists fatal crashes, caught errors and key
- * lifecycle events to a plain-text file under app-external storage so they
- * can be viewed/shared from the Options screen without adb access.
+ * Diagnostics logger — writes to a local rotating file AND mirrors to Firebase Crashlytics.
+ *
+ * Local file: viewable/shareable from the in-app Diagnostics screen without adb.
+ * Crashlytics: non-fatal exceptions via recordException(), breadcrumbs via log().
+ *
+ * All Firebase calls are wrapped in runCatching so a missing/uninitialized Firebase
+ * setup never breaks the local logging path.
  */
 object CrashLogger {
 
@@ -24,20 +29,34 @@ object CrashLogger {
     private val timestampFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
 
     fun init(context: Context) {
+        // Install on top of Crashlytics' own handler so both fire on an uncaught exception.
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             runCatching { append(context, "FATAL", "Crash", thread.name, throwable) }
             previous?.uncaughtException(thread, throwable)
         }
-        logEvent(context, "App", "Hawkeye started — ${deviceInfo(context)}")
+        val info = deviceInfo(context)
+        logEvent(context, "App", "Hawkeye started — $info")
+        // Seed Crashlytics with device context so remote reports are identifiable without PII.
+        runCatching {
+            FirebaseCrashlytics.getInstance().apply {
+                setCustomKey("manufacturer", Build.MANUFACTURER)
+                setCustomKey("model", Build.MODEL)
+                setCustomKey("android_sdk", Build.VERSION.SDK_INT)
+                val miui = systemProperty("ro.miui.ui.version.name")
+                if (!miui.isNullOrBlank()) setCustomKey("miui_version", miui)
+            }
+        }
     }
 
     fun logError(context: Context, tag: String, throwable: Throwable) {
         runCatching { append(context, "ERROR", tag, null, throwable) }
+        runCatching { FirebaseCrashlytics.getInstance().recordException(throwable) }
     }
 
     fun logEvent(context: Context, tag: String, message: String) {
         runCatching { appendLine(context, "[${timestamp()}] EVENT [$tag] $message") }
+        runCatching { FirebaseCrashlytics.getInstance().log("EVENT [$tag] $message") }
     }
 
     fun logFile(context: Context): File =

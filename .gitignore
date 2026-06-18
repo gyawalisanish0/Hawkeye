@@ -17,6 +17,9 @@ local.properties
 *.jks
 *.keystore
 
+# Firebase — contains API keys and project credentials; each developer adds their own
+app/google-services.json
+
 # OS
 .DS_Store
 Thumbs.db
