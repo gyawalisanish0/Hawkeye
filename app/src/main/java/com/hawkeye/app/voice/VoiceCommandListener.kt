@@ -23,8 +23,8 @@ import kotlinx.coroutines.flow.callbackFlow
  * the wake phrase "Hawkeye" (or variants). Partial results are enabled so
  * activation fires as soon as the word is heard, without waiting for silence.
  *
- * Active phase: Triggered by the wake phrase. Plays a double-beep, listens
- * for the real command, emits it, then returns to passive.
+ * Active phase: Triggered by the wake phrase or the notification "Listen" button.
+ * Plays a double-beep, listens for the real command, emits it, then returns to passive.
  *
  * Inline commands ("Hawkeye open maps") are handled in onResults by stripping
  * the wake prefix before emitting — no need to say "Hawkeye" then wait.
@@ -34,6 +34,15 @@ import kotlinx.coroutines.flow.callbackFlow
 class VoiceCommandListener(private val context: Context) {
 
     private enum class Phase { PASSIVE, ACTIVE }
+
+    // Set while commandFlow() is active; called on main thread by the notification
+    // "Listen" button to bypass wake-word detection and go straight to active mode.
+    private var triggerFn: (() -> Unit)? = null
+
+    /** Activates listening immediately, skipping the wake word. Main-thread only. */
+    fun triggerListenNow() {
+        triggerFn?.invoke()
+    }
 
     fun commandFlow(): Flow<String> = callbackFlow {
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
@@ -47,6 +56,9 @@ class VoiceCommandListener(private val context: Context) {
 
         fun passiveIntent() = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            // Force English so the recognizer doesn't default to device locale (e.g. Chinese on MIUI)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "en-US")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
             // Short silence timeout — snap back quickly if no speech
@@ -57,6 +69,8 @@ class VoiceCommandListener(private val context: Context) {
 
         fun activeIntent() = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "en-US")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             putExtra("android.speech.extra.SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS", 2500L)
@@ -64,11 +78,15 @@ class VoiceCommandListener(private val context: Context) {
         }
 
         fun activateListening() {
+            if (phase == Phase.ACTIVE) return  // ignore duplicate triggers
             phase = Phase.ACTIVE
             playTone(ToneGenerator.TONE_PROP_BEEP2, 180)   // double-beep = "I'm listening"
             recognizer.startListening(activeIntent())
             Log.i(TAG, "Active listening started")
+            CrashLogger.logEvent(context, TAG, "Active listening started")
         }
+
+        triggerFn = ::activateListening
 
         recognizer.setRecognitionListener(object : RecognitionListener {
 
@@ -78,7 +96,6 @@ class VoiceCommandListener(private val context: Context) {
                 val text = partial
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull()?.lowercase()?.trim() ?: return
-                // Only trigger on standalone wake word in partials (not mid-sentence)
                 if (WAKE_WORDS.any { text == it }) {
                     Log.i(TAG, "Wake word spotted in partial: \"$text\"")
                     CrashLogger.logEvent(context, TAG, "Wake word spotted: \"$text\"")
@@ -95,6 +112,12 @@ class VoiceCommandListener(private val context: Context) {
 
                 when (phase) {
                     Phase.PASSIVE -> {
+                        // Log whatever the recognizer actually heard so diagnostics can show
+                        // whether speech is being captured at all vs. wake-word mismatch.
+                        if (text.isNotBlank()) {
+                            Log.d(TAG, "Passive heard: \"$text\"")
+                            CrashLogger.logEvent(context, TAG, "Passive heard: \"${text.take(80)}\"")
+                        }
                         if (containsWakeWord(text)) {
                             val command = stripWakeWord(text)
                             if (command.isNotBlank()) {
@@ -106,7 +129,6 @@ class VoiceCommandListener(private val context: Context) {
                                 activateListening()
                             }
                         }
-                        // Non-wake words in passive are silently discarded
                         recognizer.startListening(passiveIntent())
                     }
 
@@ -153,6 +175,7 @@ class VoiceCommandListener(private val context: Context) {
         CrashLogger.logEvent(context, TAG, "Voice listener started — waiting for wake word")
 
         awaitClose {
+            triggerFn = null
             recognizer.stopListening()
             recognizer.destroy()
             Log.i(TAG, "Voice listener stopped")

@@ -45,6 +45,7 @@ class CompanionService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private lateinit var actionExecutor: ActionExecutor
     private lateinit var speechOutput: SpeechOutput
+    private var voiceListener: VoiceCommandListener? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -53,7 +54,14 @@ class CompanionService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }
+        when (intent?.action) {
+            ACTION_STOP -> { stopSelf(); return START_NOT_STICKY }
+            ACTION_LISTEN -> {
+                // Notification "Listen" button — bypass wake word and activate mic immediately.
+                voiceListener?.triggerListenNow()
+                return START_NOT_STICKY
+            }
+        }
 
         startForeground(NOTIFICATION_ID, buildNotification())
 
@@ -80,15 +88,16 @@ class CompanionService : Service() {
 
         startVoiceLoop()
         _isRunning = true
-        speechOutput.speak("Hawkeye active — say Hawkeye to give a command")
+        speechOutput.speak("Hawkeye active — say Hawkeye or tap Listen to give a command")
         Log.i(TAG, "Companion started")
         CrashLogger.logEvent(this, TAG, "Companion started (hasProjection=${data != null && code != 0})")
         return START_NOT_STICKY
     }
 
     private fun startVoiceLoop() {
+        val listener = VoiceCommandListener(applicationContext)
+        voiceListener = listener
         scope.launch {
-            val listener = VoiceCommandListener(applicationContext)
             withContext(Dispatchers.Main) {
                 listener.commandFlow()
                     .catch { e ->
@@ -189,6 +198,7 @@ class CompanionService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         _isRunning = false
+        voiceListener = null
         scope.cancel()
         speechOutput.speak("Hawkeye off")
         speechOutput.release()
@@ -207,16 +217,22 @@ class CompanionService : Service() {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
-        val stop = PendingIntent.getService(
+        val listen = PendingIntent.getService(
             this, 1,
+            Intent(this, CompanionService::class.java).apply { action = ACTION_LISTEN },
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        val stop = PendingIntent.getService(
+            this, 2,
             Intent(this, CompanionService::class.java).apply { action = ACTION_STOP },
             PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, HawkeyeApplication.CHANNEL_OVERLAY)
             .setContentTitle("Hawkeye")
-            .setContentText("Listening…")
+            .setContentText("Listening… say Hawkeye or tap Listen")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentIntent(open)
+            .addAction(android.R.drawable.ic_btn_speak_now, "Listen", listen)
             .addAction(android.R.drawable.ic_delete, "Stop", stop)
             .setOngoing(true)
             .build()
@@ -226,6 +242,7 @@ class CompanionService : Service() {
         private const val TAG = "CompanionService"
         private const val NOTIFICATION_ID = 1003
         const val ACTION_STOP = "hawkeye.companion.STOP"
+        const val ACTION_LISTEN = "hawkeye.companion.LISTEN"
         const val EXTRA_PROJECTION_CODE = "projection_code"
         const val EXTRA_PROJECTION_DATA = "projection_data"
 
